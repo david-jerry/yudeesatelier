@@ -1,12 +1,12 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { config } from "@/config";
-import nodemailer from "nodemailer";
+import nodemailer, { type Transporter } from "nodemailer";
 import SMTPPool from "nodemailer/lib/smtp-pool";
 import { CLogger } from "./logger";
 
 
 declare global {
-    var transportMailer: nodemailer.Transporter<SMTPPool.SentMessageInfo, SMTPPool.Options>;
+    var transportMailer: Transporter<SMTPPool.SentMessageInfo, SMTPPool.Options>;
 }
 
 /**
