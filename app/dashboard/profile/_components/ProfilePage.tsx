@@ -1,6 +1,8 @@
 "use client"
 
-import React, { useState, useEffect } from "react"
+import React, { useState } from "react"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { queryKeys } from "@/lib/query-keys"
 import { useAuth } from "@/hooks/useAuth"
 import { authClient } from "@/lib/authClient"
 import { Button } from "@/components/ui/button"
@@ -17,65 +19,43 @@ export default function ProfilePageComponent() {
 	const { user, updateProfile, revokeSession, isAdmin, isStaff } = useAuth()
 	const { data: sessionData } = authClient.useSession()
 
-	// Form state
+	const queryClient = useQueryClient()
 	const [name, setName] = useState(user?.name || "")
-	const [isPending, setIsPending] = useState(false)
 
-	// Dynamic Data State
-	const [sessions, setSessions] = useState<any[]>([])
-	const [accounts, setAccounts] = useState<any[]>([])
-	const [isLoadingData, setIsLoadingData] = useState(true)
+	// Signed-in devices and linked sign-in methods, read together.
+	const { data: security, isPending: isLoadingData } = useQuery({
+		queryKey: queryKeys.account.security,
+		queryFn: async () => {
+			const [sRes, aRes] = await Promise.all([authClient.listSessions(), authClient.listAccounts()])
+			if (sRes.error || aRes.error) throw new Error("Couldn't load your devices")
+			return { sessions: sRes.data ?? [], accounts: aRes.data ?? [] }
+		},
+	})
+	const sessions = security?.sessions ?? []
+	const accounts = security?.accounts ?? []
 
-	useEffect(() => {
-		const fetchSecurityData = async () => {
-			try {
-				setIsLoadingData(true)
-				const [sRes, aRes] = await Promise.all([
-					authClient.listSessions(),
-					authClient.listAccounts(),
-				])
-				setSessions(sRes?.data || [])
-				setAccounts(aRes?.data || [])
-			} catch (error) {
-				console.error("Failed to load sessions and accounts:", error)
-			} finally {
-				setIsLoadingData(false)
-			}
-		}
+	const { mutate: saveName, isPending } = useMutation({
+		mutationFn: (next: string) => updateProfile({ name: next }),
+		onSuccess: () => toast.success("Profile saved"),
+		onError: () => toast.error("Couldn't save your profile"),
+	})
 
-		fetchSecurityData()
-	}, [])
+	const { mutate: handleRevoke } = useMutation({
+		mutationFn: (token: string) => revokeSession(token),
+		onError: () => toast.error("Couldn't sign that device out"),
+		onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.account.security }),
+	})
 
-	const handleUpdate = async (e: React.FormEvent) => {
+	const handleUpdate = (e: React.FormEvent) => {
 		e.preventDefault()
-		if (!name.trim()) return
-
-		setIsPending(true)
-		try {
-			await updateProfile({ name })
-			toast.success("Profile saved")
-		} catch (error) {
-			toast.error("Couldn't save your profile")
-		} finally {
-			setIsPending(false)
-		}
-	}
-
-	const handleRevoke = async (token: string) => {
-		try {
-			await revokeSession(token)
-			setSessions((prev) => prev.filter((s) => s.token !== token))
-			toast.success("Device signed out")
-		} catch (error) {
-			toast.error("Couldn't sign that device out")
-		}
+		if (name.trim()) saveName(name.trim())
 	}
 
 	const role = isAdmin ? "Administrator" : isStaff ? "Staff" : "Customer"
 
 	return (
 		<div className="space-y-12">
-			<ListHeader eyebrow="Your account" title="Profile" description="Your details, sign-in methods and devices" />
+			<ListHeader eyebrow="Your account" title="Profile" />
 
 			<div className="grid grid-cols-1 gap-12 lg:grid-cols-12">
 				{/* Details */}

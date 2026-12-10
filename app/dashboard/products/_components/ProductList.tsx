@@ -11,6 +11,7 @@ import {
 } from "lucide-react"
 import { toast } from "sonner"
 import Image from "next/image"
+import Link from "next/link"
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -19,8 +20,6 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Button } from "@/components/ui/button"
-import { FullProduct } from "@/db/models/product"
-import { ProductActionModal } from "./ProductFormController"
 import { getProducts, deleteProduct } from "@/actions/products"
 import { cn } from "@/lib/utils"
 import { queryKeys } from "@/lib/query-keys"
@@ -37,10 +36,6 @@ import { formatNaira, toKobo } from "@/lib/money"
 
 export function ProductList() {
 	const queryClient = useQueryClient()
-	const [selectedProduct, setSelectedProduct] =
-		React.useState<FullProduct | null>(null)
-	const [isModalOpen, setIsModalOpen] = React.useState(false)
-
 	const { isAdmin } = useAuth()
 
 	const list = useDashboardList({
@@ -63,11 +58,6 @@ export function ProductList() {
 		},
 	})
 
-	const openModal = (product: FullProduct | null = null) => {
-		setSelectedProduct(product)
-		setIsModalOpen(true)
-	}
-
 	if (!isAdmin) return <RestrictedAccess />
 
 	return (
@@ -83,11 +73,13 @@ export function ProductList() {
 				}}
 				actions={
 					<Button
-						onClick={() => openModal()}
+						asChild
 						className="h-10 shrink-0 rounded-none px-4 font-mono text-[11px] uppercase tracking-[0.08em]"
 					>
-						<Plus className="size-3.5" strokeWidth={1.5} />
-						Add product
+						<Link href="/dashboard/products/new">
+							<Plus className="size-3.5" strokeWidth={1.5} />
+							Add product
+						</Link>
 					</Button>
 				}
 			/>
@@ -122,7 +114,11 @@ export function ProductList() {
 
 							<div className="min-w-0 flex-1 space-y-1.5">
 								<div className="flex items-center gap-2">
-									<h3 className="truncate font-heading text-[15px] font-medium">{product.name}</h3>
+									<h3 className="truncate font-heading text-[15px] font-medium">
+										<Link href={`/dashboard/products/${product.id}/edit`} className="hover:text-primary">
+											{product.name}
+										</Link>
+									</h3>
 									{product.featured && <StatusBadge status="featured" label="Featured" className="hidden h-5 sm:inline-flex" />}
 								</div>
 								<p className="label truncate">{product.slug}</p>
@@ -151,10 +147,12 @@ export function ProductList() {
 								</DropdownMenuTrigger>
 								<DropdownMenuContent align="end" className="min-w-44 rounded-none border-border shadow-none">
 									<DropdownMenuItem
-										onClick={() => openModal(product)}
+										asChild
 										className="rounded-none font-mono text-[11px] uppercase tracking-[0.08em] focus:bg-accent"
 									>
-										<Edit2 className="size-3.5" strokeWidth={1.5} /> Edit product
+										<Link href={`/dashboard/products/${product.id}/edit`}>
+											<Edit2 className="size-3.5" strokeWidth={1.5} /> Edit product
+										</Link>
 									</DropdownMenuItem>
 									<DropdownMenuSeparator />
 									<DropdownMenuItem
@@ -173,15 +171,6 @@ export function ProductList() {
 				</ListRows>
 			</ListBody>
 
-			<ProductActionModal
-				key={selectedProduct?.id ?? "new-product"}
-				isOpen={isModalOpen}
-				initialData={selectedProduct}
-				onClose={() => {
-					setIsModalOpen(false)
-					setSelectedProduct(null)
-				}}
-			/>
 		</div>
 	)
 }

@@ -26,7 +26,6 @@ export const QuickLinks = ({ title, links }: QuickLinksProps) => (
 						</div>
 						<div className="space-y-1.5">
 							<p className="font-heading text-lg font-semibold leading-tight">{link.title}</p>
-							<p className="text-[13px] leading-snug text-muted-foreground">{link.description}</p>
 						</div>
 					</Link>
 				</li>

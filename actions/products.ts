@@ -141,6 +141,24 @@ export async function createTag(values: TagInsertValues): Promise<APIResponse<Ta
     }
 }
 
+const productIdSchema = z.string().trim().min(1).max(64)
+
+/** Staff: one product with every relation the editor needs. Read fresh, never cached, so an edit opens the saved state. */
+export async function getProduct(id: string): Promise<APIResponse<FullProduct>> {
+    try {
+        await requireStaff()
+        const productId = productIdSchema.parse(id)
+        const row = (await db.query.product.findFirst({
+            where: eq(product.id, productId),
+            with: { tag: true, images: true, sizeVariants: { with: { measurements: true } } },
+        })) as FullProduct | undefined
+        if (!row) return { success: false, message: "That product no longer exists", error_code: "NOT_FOUND", timestamp: new Date() }
+        return { success: true, message: "Product loaded", data: row, timestamp: new Date() }
+    } catch (error) {
+        return toErrorResponse(error, { message: "Couldn't load the product", code: "FETCH_PRODUCT_ERROR" })
+    }
+}
+
 /** All categories, for the product form. */
 export async function getTagsAction(): Promise<APIResponse<Tag[]>> {
     try {

@@ -92,7 +92,6 @@ export function ReviewsList() {
 			<ListHeader
 				eyebrow="Studio"
 				title="Reviews"
-				description="Approve or hide customer reviews"
 				search={{
 					value: list.search,
 					onChange: list.setSearch,
@@ -148,7 +147,6 @@ export function ReviewsList() {
 				open={!!selectedReview}
 				onOpenChange={(open) => !open && setSelectedReview(undefined)}
 				title="Review"
-				description="Choose whether this review shows on the product page."
 				size="xl"
 			>
 				{selectedReview && (

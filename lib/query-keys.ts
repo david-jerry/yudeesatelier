@@ -23,11 +23,17 @@ export const queryKeys = {
 	requests: { all: ["requests"] as const },
 	users: { all: ["users"] as const },
 	analytics: { dashboard: ["analytics", "dashboard"] as const },
+	/** The signed-in user's own account data. */
+	account: {
+		security: ["account", "security"] as const,
+	},
 	/** Back-office lists. `all` is the prefix to invalidate; `list` adds the search term. */
 	dashboard: {
 		products: {
 			all: ["products_list"] as const,
 			list: (search: string) => ["products_list", search] as const,
+			detail: (id: string) => ["products_list", "detail", id] as const,
+			tags: ["tags_list"] as const,
 		},
 		users: {
 			all: ["admin_users"] as const,

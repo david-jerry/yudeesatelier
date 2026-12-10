@@ -48,7 +48,6 @@ export function UsersList() {
 			<ListHeader
 				eyebrow="Studio"
 				title="Users"
-				description="Accounts, roles and access"
 				search={{
 					value: list.search,
 					onChange: list.setSearch,

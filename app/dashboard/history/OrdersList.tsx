@@ -33,7 +33,6 @@ export default function OrderListPage() {
 				<ListHeader
 					eyebrow={isAdmin ? "Studio" : "Your account"}
 					title="Orders"
-					description={isAdmin ? "Every order placed in the shop" : "Everything you have ordered"}
 					search={
 						isAdmin
 							? { value: searchTerm ?? "", onChange: setSearchTerm, placeholder: "Search order number" }

@@ -4,7 +4,7 @@ import { Input } from "@/components/ui/input"
 
 type ListHeaderProps = {
 	title: string
-	description: ReactNode
+	description?: ReactNode
 	/** Small mono line above the title, e.g. "Studio" or "Your account". */
 	eyebrow?: string
 	/** Omit to hide the search box. */
@@ -23,7 +23,7 @@ export const ListHeader = ({ title, description, eyebrow, search, actions }: Lis
 		<div className="space-y-3">
 			{eyebrow && <p className="label">{eyebrow}</p>}
 			<h1 className="display text-5xl md:text-6xl">{title}</h1>
-			<p className="label">{description}</p>
+			{description && <p className="label">{description}</p>}
 		</div>
 
 		{(search || actions) && (

@@ -44,9 +44,6 @@ export default function DashboardPage() {
 				<h1 className="display text-5xl md:text-7xl">
 					{firstName ? `Welcome back, ${firstName}` : "Welcome back"}
 				</h1>
-				<p className="max-w-xl text-[15px] leading-relaxed text-muted-foreground">
-					Your orders, saved pieces and account in one place.
-				</p>
 			</header>
 
 			{isLoading ? (
@@ -106,7 +103,7 @@ export default function DashboardPage() {
 							/>
 							{stats.recentWishlist.length === 0 ? (
 								<p className="text-sm text-muted-foreground">
-									Nothing saved yet. Tap the heart on any piece to keep it here.
+									Nothing saved yet.
 								</p>
 							) : (
 								<div className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3">

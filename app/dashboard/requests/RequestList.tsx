@@ -69,7 +69,7 @@ export function RequestsList() {
 
 	return (
 		<div className="space-y-10">
-			<ListHeader eyebrow="Studio" title="Requests" description="Bulk and custom orders" />
+			<ListHeader eyebrow="Studio" title="Requests" />
 
 			<ListBody
 				list={list}
@@ -109,7 +109,6 @@ export function RequestsList() {
 				open={!!selectedRequest}
 				onOpenChange={(open) => !open && setSelectedRequest(undefined)}
 				title={`Request ${selectedRequest?.requestId ?? ""}`}
-				description="Bulk or custom order request"
 				size="xl"
 			>
 				{selectedRequest && (
