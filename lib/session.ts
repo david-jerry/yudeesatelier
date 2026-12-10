@@ -2,6 +2,7 @@ import { headers } from "next/headers"
 import { auth, type AuthSession, type AuthUser } from "@/lib/auth"
 import { CLogger } from "@/lib/logger"
 import type { APIResponse } from "@/types/api"
+import { ZodError } from "zod"
 
 /** Thrown by the guards; `toErrorResponse` turns it into an APIResponse. */
 export class AuthorizationError extends Error {
@@ -53,6 +54,14 @@ export function toErrorResponse<T = never>(
 ): APIResponse<T> {
     if (error instanceof AuthorizationError) {
         return { success: false, message: error.message, error_code: error.code, timestamp: new Date() }
+    }
+    if (error instanceof ZodError) {
+        return {
+            success: false,
+            message: error.issues[0]?.message ?? "Please check your input",
+            error_code: "VALIDATION_ERROR",
+            timestamp: new Date(),
+        }
     }
     CLogger.error(`[action] ${fallback.code}`, { error })
     return { success: false, message: fallback.message, error_code: fallback.code, timestamp: new Date() }

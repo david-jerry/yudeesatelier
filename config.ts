@@ -62,4 +62,6 @@ export const config = {
     // Paystack
     PAYSTACK_SK: process.env.TEST_SECRET_KEY ?? "",
     PAYSTACK_PK: process.env.TEST_PUBLIC_KEY ?? "",
+    /** Override only for tests (points at a local mock). */
+    PAYSTACK_API_URL: process.env.PAYSTACK_API_URL || "https://api.paystack.co",
 }

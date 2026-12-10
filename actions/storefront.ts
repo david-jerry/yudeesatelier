@@ -61,6 +61,13 @@ const toCard = (row: CardRow): ProductCardDTO => {
     }
 }
 
+/**
+ * The "from" price shown on cards: base price + the cheapest size's extra. Price sorting
+ * and price cursors use this same expression so the order matches what shoppers see.
+ */
+// The subquery uses its own alias: inside relational queries drizzle rewrites column refs to the outer table.
+const priceFromSql = sql<string>`(${product.basePrice} + coalesce((select min(psv.extra_amount) from product_size_variant psv where psv.product_id = ${product.id}), 0))`
+
 const SIZE_ORDER = new Map<SizeCode, number>(SIZE_CODES.map((s, i) => [s, i]))
 
 // ── Cursor (keyset) pagination ─────────────────────────────────────────────────
@@ -93,7 +100,7 @@ export async function getShopProducts(query: ShopQuery): Promise<APIResponse<Pag
                 const filters: SQL[] = []
                 if (q.tag) filters.push(eq(product.tagId, q.tag))
                 if (q.search) filters.push(ilike(product.name, `%${q.search.replace(/[%_]/g, "\\$&")}%`))
-                if (q.maxPrice) filters.push(sql`${product.basePrice} <= ${toNairaString(q.maxPrice)}::numeric`)
+                if (q.maxPrice) filters.push(sql`${priceFromSql} <= ${toNairaString(q.maxPrice)}::numeric`)
                 if (q.size) {
                     filters.push(
                         exists(
@@ -107,15 +114,17 @@ export async function getShopProducts(query: ShopQuery): Promise<APIResponse<Pag
 
                 let orderBy: SQL[]
                 if (q.sort === "new") {
-                    if (cursor) filters.push(sql`(${product.createdAt}, ${product.id}) < (${new Date(cursor.v)}, ${cursor.id})`)
+                    // Pass the UTC ISO string: a JS Date would be sent with the local offset,
+                    // which a timestamp-without-time-zone column silently ignores.
+                    if (cursor) filters.push(sql`(${product.createdAt}, ${product.id}) < (${cursor.v}::timestamp, ${cursor.id})`)
                     orderBy = [desc(product.createdAt), desc(product.id)]
                 } else {
                     const dir = q.sort === "price-asc" ? sql`>` : sql`<`
-                    if (cursor) filters.push(sql`(${product.basePrice}, ${product.id}) ${dir} (${cursor.v}::numeric, ${cursor.id})`)
+                    if (cursor) filters.push(sql`(${priceFromSql}, ${product.id}) ${dir} (${cursor.v}::numeric, ${cursor.id})`)
                     orderBy =
                         q.sort === "price-asc"
-                            ? [asc(product.basePrice), asc(product.id)]
-                            : [desc(product.basePrice), desc(product.id)]
+                            ? [asc(priceFromSql), asc(product.id)]
+                            : [desc(priceFromSql), desc(product.id)]
                 }
 
                 const rows = (await db.query.product.findMany({
@@ -131,7 +140,7 @@ export async function getShopProducts(query: ShopQuery): Promise<APIResponse<Pag
                 const nextCursor =
                     hasMore && last
                         ? encodeCursor({
-                              v: q.sort === "new" ? new Date(last.createdAt).toISOString() : last.basePrice,
+                              v: q.sort === "new" ? new Date(last.createdAt).toISOString() : toNairaString(toCard(last).priceFrom),
                               id: last.id,
                           })
                         : undefined

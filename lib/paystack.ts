@@ -9,7 +9,6 @@ import type { Kobo } from "@/lib/money"
 
 if (typeof window !== "undefined") throw new Error("lib/paystack.ts is server-only")
 
-const PAYSTACK_API = "https://api.paystack.co"
 
 export type PaystackTransactionStatus = "success" | "failed" | "abandoned" | "ongoing" | "pending" | "reversed" | "queued" | "processing"
 
@@ -32,7 +31,7 @@ export type PaystackResult<T> = { ok: true; data: T } | { ok: false; error: stri
 const paystackFetch = async <T>(path: string, init?: RequestInit): Promise<PaystackResult<T>> => {
     if (!config.PAYSTACK_SK) return { ok: false, error: "Payments are not configured" }
     try {
-        const response = await fetch(`${PAYSTACK_API}${path}`, {
+        const response = await fetch(`${config.PAYSTACK_API_URL}${path}`, {
             ...init,
             headers: {
                 Authorization: `Bearer ${config.PAYSTACK_SK}`,
