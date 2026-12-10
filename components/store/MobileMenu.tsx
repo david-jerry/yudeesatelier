@@ -135,6 +135,7 @@ export const MobileMenu = () => {
 							<label htmlFor="menu-sound">Background music</label>
 							<Switch
 								id="menu-sound"
+								data-sound-control=""
 								checked={hydrated && soundOn}
 								onCheckedChange={setSound}
 							/>

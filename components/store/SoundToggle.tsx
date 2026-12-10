@@ -11,6 +11,7 @@ export const SoundToggle = ({ className }: { className?: string }) => {
 	const on = hydrated && enabled
 	return (
 		<button
+			data-sound-control=""
 			type="button"
 			onClick={() => setEnabled(!enabled)}
 			aria-pressed={on}
