@@ -8,6 +8,7 @@ import { JsonLd } from "@/components/seo/JsonLd"
 import { FAQ } from "@/content/policies"
 import { breadcrumbJsonLd, faqJsonLd } from "@/lib/seo/json-ld"
 import { AboutFaq, FindUs, OrderingFacts } from "./_components/AboutSections"
+import { AboutHero } from "./_components/AboutHero"
 
 export const metadata: Metadata = {
 	title: "The atelier · Yudee's Atelier",
@@ -35,15 +36,7 @@ export default function AboutPage() {
 					faqJsonLd(FAQ),
 				]}
 			/>
-			<section className="surface-ink page-x flex min-h-svh flex-col justify-end pt-32 pb-16">
-				<p className="label">The atelier</p>
-				<RevealText
-					as="h1"
-					immediate
-					lines={["Clothes that", "begin with you"]}
-					className="display mt-6 max-w-[14ch] text-[clamp(64px,11vw,184px)]"
-				/>
-			</section>
+			<AboutHero />
 
 			<section className="grid-12 page-x gap-y-12 py-24 lg:py-40">
 				<div className="col-span-4 sm:col-span-8 lg:col-span-4">
