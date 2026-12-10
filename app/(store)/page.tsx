@@ -1,10 +1,20 @@
-import React from "react"
-import Landing from "../_components/Landing"
+import { getNewArrivals, getShopFacets } from "@/actions/storefront"
+import { HomeHero } from "./_home/HomeHero"
+import { CategoryIndex, EditorialSplit, NewInSection, ProcessSection } from "./_home/HomeSections"
 
-export default function Home() {
+export const revalidate = 300
+
+export default async function HomePage() {
+	const [newIn, facets] = await Promise.all([getNewArrivals(4), getShopFacets()])
+	const products = newIn.data ?? []
+
 	return (
-		<main className="flex min-h-screen w-screen">
-			<Landing />
-		</main>
+		<>
+			<HomeHero />
+			<NewInSection products={products} />
+			<EditorialSplit product={products[1] ?? products[0]} />
+			<CategoryIndex facets={facets.data} />
+			<ProcessSection />
+		</>
 	)
 }

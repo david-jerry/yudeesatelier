@@ -1,44 +1,61 @@
 "use client"
 
-import { useQuery } from "@tanstack/react-query"
-import { getWishlist } from "@/actions/wishlist" // Path to your server action
-import { useAuth } from "@/hooks/useAuth"
 import { useMemo } from "react"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { toast } from "sonner"
+import { addToWishlist, getWishlist, removeFromWishlist } from "@/actions/wishlist"
+import { useAuth } from "@/hooks/useAuth"
+import { queryKeys } from "@/lib/query-keys"
+import { unwrap } from "@/lib/unwrap"
+import type { FullWishlistItem } from "@/db/models/wishlist"
 
 export function useWishlist() {
-    const { isAuthenticated, user } = useAuth()
+	const { isAuthenticated } = useAuth()
 
-    const query = useQuery({
-        queryKey: ["wishlist", user?.id],
-        queryFn: async () => {
-            const response = await getWishlist()
-            if (!response.success) {
-                throw new Error(response.message)
-            }
-            return response.data || []
-        },
-        // Only fetch if authenticated to avoid unnecessary DB/Redis hits
-        enabled: isAuthenticated,
-        staleTime: 1000 * 60 * 15, // 15 minutes (Wishlists are generally stable)
-    })
+	const query = useQuery({
+		queryKey: queryKeys.wishlist.all,
+		queryFn: async () => unwrap(await getWishlist()),
+		enabled: isAuthenticated,
+		staleTime: 15 * 60_000,
+	})
 
-    /**
-     * Derive a Set of product IDs for O(1) lookups
-     */
-    const wishlistedIds = useMemo(() => {
-        if (!query.data) return new Set<string>()
-        return new Set(query.data.map((item) => item.productId))
-    }, [query.data])
+	const wishlistedIds = useMemo(
+		() => new Set((query.data ?? []).map((item) => item.productId)),
+		[query.data],
+	)
 
-    /**
-     * Check if a specific product is in the archive
-     */
-    const isInWishlist = (productId: string) => wishlistedIds.has(productId)
+	return {
+		...query,
+		wishlist: query.data ?? [],
+		wishlistedIds,
+		isInWishlist: (productId: string) => wishlistedIds.has(productId),
+	}
+}
 
-    return {
-        ...query,
-        wishlist: query.data || [],
-        wishlistedIds,
-        isInWishlist,
-    }
+type ToggleVars = { productId: string; saved: boolean }
+
+/** Optimistic save/unsave. Rolls back and toasts if the server refuses. */
+export function useToggleWishlist() {
+	const queryClient = useQueryClient()
+	return useMutation({
+		mutationKey: ["wishlist", "toggle"],
+		mutationFn: async ({ productId, saved }: ToggleVars) =>
+			unwrap(saved ? await removeFromWishlist(productId) : await addToWishlist(productId)) ?? null,
+		onMutate: async ({ productId, saved }) => {
+			await queryClient.cancelQueries({ queryKey: queryKeys.wishlist.all })
+			const previous = queryClient.getQueryData<FullWishlistItem[]>(queryKeys.wishlist.all)
+			queryClient.setQueryData<FullWishlistItem[]>(queryKeys.wishlist.all, (items = []) =>
+				saved
+					? items.filter((item) => item.productId !== productId)
+					: [...items, { productId } as FullWishlistItem],
+			)
+			return { previous }
+		},
+		onError: (error, _vars, context) => {
+			queryClient.setQueryData(queryKeys.wishlist.all, context?.previous)
+			toast.error(error.message)
+		},
+		onSuccess: (_data, { saved }) => toast.success(saved ? "Removed from saved" : "Saved"),
+		onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.wishlist.all }),
+	})
 }

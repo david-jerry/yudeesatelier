@@ -1,5 +1,5 @@
-import type { Metadata } from "next"
-import { Geist, Geist_Mono, Inter } from "next/font/google"
+import type { Metadata, Viewport } from "next"
+import { Bebas_Neue, Geist_Mono, Inter, Wix_Madefor_Display } from "next/font/google"
 import { ThemeProvider } from "next-themes"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import TanstackProviders from "@/providers/QueryProvider"
@@ -8,56 +8,44 @@ import LocalToaster from "@/components/common/LocalToaster"
 import { AuthProvider } from "@/providers/AuthProvider"
 
 import "./globals.css"
-import { ModeToggle } from "@/components/common/Mode"
-import { getSafeSession } from "@/actions/auth"
 
-const inter = Inter({ subsets: ["latin"], variable: "--font-sans" })
-
-const geistSans = Geist({
-	variable: "--font-geist-sans",
+const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" })
+const bebas = Bebas_Neue({ subsets: ["latin"], weight: "400", variable: "--font-bebas", display: "swap" })
+const wix = Wix_Madefor_Display({
 	subsets: ["latin"],
+	weight: ["500", "600"],
+	variable: "--font-wix",
+	display: "swap",
 })
-
-const geistMono = Geist_Mono({
-	variable: "--font-geist-mono",
-	subsets: ["latin"],
-})
+const geistMono = Geist_Mono({ subsets: ["latin"], variable: "--font-geist-mono", display: "swap" })
 
 export const metadata: Metadata = createMetadata({
-	title: "Yudees Atelier",
-	description:
-		"Discover, track, and manage your favorite products with Yudees Atelier - your personal wishlist and order management hub.",
-	icons: {
-		icon: "/favicon.ico",
-	},
+	title: "Yudee's Atelier",
+	description: "Clothing cut to order and finished by hand at Yudee's Atelier.",
 })
 
-export default async function RootLayout({
+export const viewport: Viewport = {
+	themeColor: "#0b0b0b",
+}
+
+export default function RootLayout({
 	children,
 }: Readonly<{
 	children: React.ReactNode
 }>) {
-
 	return (
 		<html
 			lang="en"
-			className={inter.variable}
+			suppressHydrationWarning
+			className={`${inter.variable} ${bebas.variable} ${wix.variable} ${geistMono.variable}`}
 		>
-			<body
-				className={`${geistSans.variable} ${geistMono.variable} antialiased`}
-			>
+			<body className="antialiased">
 				<AuthProvider>
-					<ThemeProvider
-						attribute="class"
-						defaultTheme="system"
-						enableSystem
-						disableTransitionOnChange={false}
-					>
+					<ThemeProvider attribute="class" defaultTheme="light" enableSystem={false}>
 						<TanstackProviders>
 							<TooltipProvider>
 								{children}
 								<LocalToaster />
-								<ModeToggle />
 							</TooltipProvider>
 						</TanstackProviders>
 					</ThemeProvider>

@@ -12,10 +12,7 @@ interface ProfileUpdateValues {
     name?: string;
     image?: string;
     imagePublicId?: string;
-    isAdmin?: boolean;
-    isStaff?: boolean;
     subscribed?: boolean;
-    isBanned?: boolean;
 }
 
 export const useAuth = () => {
@@ -64,11 +61,9 @@ export const useAuth = () => {
             name: values.name,
             image: values.image,
             imagePublicId: values.imagePublicId,
-            // Fallback to existing user state if values are undefined
-            isAdmin: values.isAdmin ?? user?.isAdmin,
-            isStaff: values.isStaff ?? user?.isStaff,
+            // Role and ban fields are server-only (input: false); staff changes go through
+            // the updateUserStaffStatus / updateUserBanStatus actions.
             subscribed: values.subscribed ?? user?.subscribed,
-            isBanned: values.isBanned ?? user?.isBanned,
             fetchOptions: {
                 onSuccess: async ({ data }) => {
                     // Sync Zustand store using the action

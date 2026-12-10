@@ -1,4 +1,6 @@
-import type { CartItem } from "@/db/models/product";
+import type { CartLine } from "@/types/store";
+import type { Kobo } from "@/lib/money";
+import { MAX_LINE_QUANTITY } from "@/lib/validation/checkout";
 import type { User } from "@/db/models/user";
 import { create } from "zustand";
 import { persist } from 'zustand/middleware'
@@ -28,44 +30,83 @@ export const useAuthStore = create<AuthState>((set) => ({
 }));
 
 
-interface CartStore {
-    items: CartItem[]
-    addItem: (item: CartItem) => void
-    removeItem: (variantId: string) => void
-    updateQuantity: (variantId: string, quantity: number) => void
-    clearCart: () => void
-    totalItems: number
+/* ─── Bag (cart) ───────────────────────────────────────────────────────────
+ * Client-only state. Prices here are for display; the server re-prices every line
+ * at checkout (CLAUDE.md, correctness rule 1).
+ */
+type BagState = {
+	lines: CartLine[]
+	isOpen: boolean
+	add: (line: Omit<CartLine, "quantity">, quantity?: number) => void
+	setQuantity: (variantId: string, quantity: number) => void
+	remove: (variantId: string) => void
+	clear: () => void
+	setOpen: (open: boolean) => void
 }
 
-export const useCartStore = create<CartStore>()(
-    persist(
-        (set) => ({
-            items: [],
-            totalItems: 0,
-            addItem: (newItem) => set((state) => {
-                const existingItem = state.items.find(i => i.variantId === newItem.variantId)
-                if (existingItem) {
-                    return {
-                        items: state.items.map(i => i.variantId === newItem.variantId
-                            ? { ...i, quantity: i.quantity + 1 } : i),
-                        totalItems: state.totalItems + 1
-                    }
-                }
-                return {
-                    items: [...state.items, newItem],
-                    totalItems: state.totalItems + 1
-                }
-            }),
-            removeItem: (variantId) => set((state) => ({
-                items: state.items.filter(i => i.variantId !== variantId),
-                totalItems: state.totalItems - (state.items.find(i => i.variantId === variantId)?.quantity || 0)
-            })),
-            updateQuantity: (variantId, quantity) => set((state) => ({
-                items: state.items.map(i => i.variantId === variantId ? { ...i, quantity } : i),
-                totalItems: state.items.reduce((acc, i) => i.variantId === variantId ? acc + quantity : acc + i.quantity, 0)
-            })),
-            clearCart: () => set({ items: [], totalItems: 0 }),
-        }),
-        { name: 'lumina-cart-storage' }
-    )
+const clampQuantity = (quantity: number) =>
+	Math.max(1, Math.min(MAX_LINE_QUANTITY, Math.floor(quantity)))
+
+export const useCartStore = create<BagState>()(
+	persist(
+		(set) => ({
+			lines: [],
+			isOpen: false,
+			add: (line, quantity = 1) =>
+				set((state) => {
+					const existing = state.lines.find((l) => l.variantId === line.variantId)
+					if (!existing) {
+						return { lines: [...state.lines, { ...line, quantity: clampQuantity(quantity) }] }
+					}
+					return {
+						lines: state.lines.map((l) =>
+							l.variantId === line.variantId
+								? { ...l, ...line, quantity: clampQuantity(l.quantity + quantity) }
+								: l,
+						),
+					}
+				}),
+			setQuantity: (variantId, quantity) =>
+				set((state) => ({
+					lines: state.lines.map((l) =>
+						l.variantId === variantId ? { ...l, quantity: clampQuantity(quantity) } : l,
+					),
+				})),
+			remove: (variantId) =>
+				set((state) => ({ lines: state.lines.filter((l) => l.variantId !== variantId) })),
+			clear: () => set({ lines: [] }),
+			setOpen: (isOpen) => set({ isOpen }),
+		}),
+		{
+			name: "ya-bag",
+			version: 2,
+			partialize: (state) => ({ lines: state.lines }),
+		},
+	),
+)
+
+export const selectBagCount = (state: BagState) =>
+	state.lines.reduce((sum, line) => sum + line.quantity, 0)
+
+export const selectBagSubtotal = (state: BagState): Kobo =>
+	state.lines.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0)
+
+/* ─── Background music ─────────────────────────────────────────────────────── */
+type MusicState = {
+	enabled: boolean // the visitor chose sound on
+	dismissed: boolean // the visitor closed the control down to a dot
+	setEnabled: (enabled: boolean) => void
+	setDismissed: (dismissed: boolean) => void
+}
+
+export const useMusicStore = create<MusicState>()(
+	persist(
+		(set) => ({
+			enabled: false,
+			dismissed: false,
+			setEnabled: (enabled) => set({ enabled }),
+			setDismissed: (dismissed) => set({ dismissed }),
+		}),
+		{ name: "ya-sound" },
+	),
 )

@@ -1,17 +1,16 @@
-import React from 'react'
-import { Header } from '../_components/Header'
-import { Footer } from '../_components/Footer'
+import { SiteHeader } from "@/components/store/SiteHeader"
+import { SiteFooter } from "@/components/store/SiteFooter"
+import { BagSheet } from "@/components/store/BagSheet"
+import { MusicControl } from "@/components/store/MusicControl"
 
-export default function StoreLayout({
-	children,
-}: Readonly<{
-	children: React.ReactNode
-}>) {
+export default function StoreLayout({ children }: Readonly<{ children: React.ReactNode }>) {
 	return (
 		<>
-			<Header />
-            {children}
-			<Footer />
+			<SiteHeader />
+			<main id="main">{children}</main>
+			<SiteFooter />
+			<BagSheet />
+			<MusicControl />
 		</>
 	)
 }

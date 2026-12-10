@@ -1,285 +1,145 @@
 "use client"
 
-import * as React from "react"
-import { useForm, Controller } from "react-hook-form"
+import Image from "next/image"
+import Link from "next/link"
+import { Controller, useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
-import * as z from "zod"
-import { toast } from "sonner"
-import { Loader2, ArrowRight } from "lucide-react"
-
-import {
-	Field,
-	FieldError,
-	FieldLabel,
-	FieldDescription,
-} from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
+import { Lock } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Separator } from "@/components/ui/separator"
-
-import { createOrder } from "@/actions/orders"
-import { initializePayment } from "@/actions/paystack"
-import { useCartStore } from "@/hooks/useZustand"
-import { formatPrice } from "@/lib/formatters"
-import { useAuth } from "@/hooks/useAuth"
 import { PhoneInputField } from "@/components/common/inputs/PhoneNumberInput"
+import { FormInput } from "@/components/store/FormInput"
+import { Price } from "@/components/store/Price"
+import { useAuth } from "@/hooks/useAuth"
+import { useCreateOrder } from "@/hooks/useCheckout"
+import { useHydrated } from "@/hooks/useHydrated"
+import { useIdempotencyKey } from "@/hooks/useIdempotencyKey"
+import { selectBagSubtotal, useCartStore } from "@/hooks/useZustand"
+import { formatNaira } from "@/lib/money"
+import { checkoutFormSchema, type CheckoutFormValues } from "@/lib/validation/checkout"
 
-const checkoutSchema = z.object({
-	email: z
-		.email("A valid email is required for the archive receipt."),
-	fullName: z.string().min(2, "Name is required"),
-	shippingAddress: z.string().min(5, "Full street address is required"),
-	shippingCity: z.string().min(2, "City is required"),
-	shippingState: z.string().min(2, "State is required"),
-	shippingPostalCode: z.string().optional(),
-	shippingCountry: z.string().min(2, "Country is required"),
-	phone: z.string().min(10, "Valid phone number is required"),
-})
+export const CheckoutForm = () => {
+	const hydrated = useHydrated()
+	const lines = useCartStore((s) => s.lines)
+	const subtotal = useCartStore(selectBagSubtotal)
+	const { user } = useAuth()
+	const createOrder = useCreateOrder()
+	const fingerprint = lines.map((l) => `${l.variantId}x${l.quantity}`).sort().join(",")
+	const idempotencyKey = useIdempotencyKey(fingerprint)
 
-type CheckoutValues = z.infer<typeof checkoutSchema>
-
-export default function CheckoutForm() {
-	const { items } = useCartStore()
-    const { user } = useAuth()
-	const [isProcessing, setIsProcessing] = React.useState(false)
-	const subtotal = items.reduce((sum, i) => sum + i.price * i.quantity, 0)
-
-	const form = useForm<CheckoutValues>({
-		resolver: zodResolver(checkoutSchema),
+	const form = useForm<CheckoutFormValues>({
+		resolver: zodResolver(checkoutFormSchema),
 		defaultValues: {
 			email: user?.email ?? "",
-			fullName: user?.name ?? "",
-			shippingAddress: "",
-			shippingCity: "",
-			shippingState: "",
-			shippingPostalCode: "",
-			shippingCountry: "Nigeria",
-			phone: "",
+			shipping: {
+				fullName: user?.name ?? "",
+				phone: "",
+				address: "",
+				city: "",
+				state: "",
+				postalCode: "",
+				country: "Nigeria",
+			},
 		},
 	})
 
-	async function onSubmit(values: CheckoutValues) {
-		if (items.length === 0) return toast.error("Archive is empty")
+	const onSubmit = form.handleSubmit((values) =>
+		createOrder.mutate(
+			{
+				...values,
+				idempotencyKey,
+				items: lines.map((line) => ({ variantId: line.variantId, quantity: line.quantity })),
+			},
+			{ onSuccess: (result) => window.location.assign(result.authorizationUrl) },
+		),
+	)
 
-		setIsProcessing(true)
-		try {
-			// Corrected to match CreateOrderInput['cartItems']
-			const cartItems = items.map((item) => ({
-                productId: item.productId,
-				variantId: item.variantId,
-				quantity: item.quantity,
-				price: item.price,
-			}))
+	if (!hydrated) return <div className="min-h-[60vh]" />
 
-			// Corrected to match CreateOrderInput structure
-			const orderRes = await createOrder({
-				guestEmail: !user ? values.email : undefined,
-				cartItems: cartItems,
-				shipping: {
-					fullName: values.fullName,
-					address: values.shippingAddress,
-					city: values.shippingCity,
-					state: values.shippingState,
-					postalCode: values.shippingPostalCode,
-					country: values.shippingCountry,
-					phone: values.phone,
-				},
-			})
-
-			if (!orderRes.success || !orderRes.data?.orderId || !orderRes.data?.authorizationUrl)
-				throw new Error(orderRes.message)
-
-			
-			window.location.href = orderRes.data.authorizationUrl
-		} catch (error: any) {
-			toast.error("Transaction Error", { description: error.message })
-		} finally {
-			setIsProcessing(false)
-		}
+	if (lines.length === 0) {
+		return (
+			<div className="flex min-h-[50vh] flex-col items-start justify-center gap-6">
+				<p className="display text-7xl">Your bag is empty</p>
+				<Button asChild size="cta" variant="outline">
+					<Link href="/shop">Browse the collection</Link>
+				</Button>
+			</div>
+		)
 	}
 
+	const busy = createOrder.isPending || createOrder.isSuccess
+
 	return (
-		<form
-			onSubmit={form.handleSubmit(onSubmit)}
-			className="container mx-auto space-y-16 py-12"
-		>
-			{/* 01. Identification */}
-			<div className="space-y-8">
-				<div className="flex items-center gap-4">
-					<span className="text-[10px] font-mono border px-2 py-1 uppercase tracking-tighter">
-						Section 01
-					</span>
-					<Separator className="flex-1" />
-				</div>
-
-				<div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-10">
+		<form onSubmit={onSubmit} noValidate className="grid-12 gap-y-14">
+			<div className="col-span-4 space-y-14 sm:col-span-8 lg:col-span-7">
+				<fieldset className="space-y-6" disabled={busy}>
+					<legend className="label mb-6 text-foreground">01 · Contact</legend>
+					<FormInput control={form.control} name="email" label="Email" type="email" autoComplete="email" />
 					<Controller
-						name="email"
 						control={form.control}
+						name="shipping.phone"
 						render={({ field, fieldState }) => (
-							<Field data-invalid={fieldState.invalid}>
-								<FieldLabel className="uppercase text-[11px] tracking-widest font-semibold">
-									Email Correspondence
-								</FieldLabel>
-								<Input
-									{...field}
-									placeholder="email@example.com"
-									aria-invalid={fieldState.invalid}
-									className="rounded-none border-x-0 border-t-0 bg-transparent focus-visible:ring-0 px-0"
-								/>
-								{fieldState.invalid && (
-									<FieldError errors={[fieldState.error]} />
-								)}
-							</Field>
+							<PhoneInputField label="Phone" defaultCountry="NG" field={field} fieldState={fieldState} />
 						)}
 					/>
-					<Controller
-						name="phone"
-						control={form.control}
-						render={({ field, fieldState }) => (
-							<PhoneInputField
-								label="Contact Number"
-								field={field}
-								fieldState={fieldState}
-								placeholder="+234..."
-								required
-								// You can keep your specific minimalist styling via className
-								className="col-span-1"
-								inputClassName="rounded-none border-x-0 border-t-0 bg-transparent focus-visible:ring-0 px-0"
-							/>
-						)}
-					/>
-				</div>
-			</div>
+				</fieldset>
 
-			{/* 02. Logistics */}
-			<div className="space-y-8">
-				<div className="flex items-center gap-4">
-					<span className="text-[10px] font-mono border px-2 py-1 uppercase tracking-tighter">
-						Section 02
-					</span>
-					<Separator className="flex-1" />
-				</div>
-
-				<div className="space-y-10">
-					<Controller
-						name="fullName"
-						control={form.control}
-						render={({ field, fieldState }) => (
-							<Field data-invalid={fieldState.invalid}>
-								<FieldLabel className="uppercase text-[11px] tracking-widest font-semibold">
-									Full Legal Name
-								</FieldLabel>
-								<Input
-									{...field}
-									aria-invalid={fieldState.invalid}
-									className="rounded-none border-x-0 border-t-0 bg-transparent focus-visible:ring-0 px-0"
-								/>
-								{fieldState.invalid && (
-									<FieldError errors={[fieldState.error]} />
-								)}
-							</Field>
-						)}
-					/>
-
-					<Controller
-						name="shippingAddress"
-						control={form.control}
-						render={({ field, fieldState }) => (
-							<Field data-invalid={fieldState.invalid}>
-								<FieldLabel className="uppercase text-[11px] tracking-widest font-semibold">
-									Shipping Address
-								</FieldLabel>
-								<Input
-									{...field}
-									placeholder="Street name and House number"
-									aria-invalid={fieldState.invalid}
-									className="rounded-none border-x-0 border-t-0 bg-transparent focus-visible:ring-0 px-0"
-								/>
-								<FieldDescription className="font-serif italic text-[12px]">
-									Please ensure address is accessible for
-									courier delivery.
-								</FieldDescription>
-								{fieldState.invalid && (
-									<FieldError errors={[fieldState.error]} />
-								)}
-							</Field>
-						)}
-					/>
-
-					<div className="grid grid-cols-2 md:grid-cols-3 gap-8">
-						<Controller
-							name="shippingCity"
-							control={form.control}
-							render={({ field, fieldState }) => (
-								<Field data-invalid={fieldState.invalid}>
-									<FieldLabel className="uppercase text-[10px] tracking-widest">
-										City
-									</FieldLabel>
-									<Input
-										{...field}
-										aria-invalid={fieldState.invalid}
-										className="rounded-none border-x-0 border-t-0 bg-transparent focus-visible:ring-0 px-0"
-									/>
-								</Field>
-							)}
-						/>
-						<Controller
-							name="shippingState"
-							control={form.control}
-							render={({ field, fieldState }) => (
-								<Field data-invalid={fieldState.invalid}>
-									<FieldLabel className="uppercase text-[10px] tracking-widest">
-										State
-									</FieldLabel>
-									<Input
-										{...field}
-										aria-invalid={fieldState.invalid}
-										className="rounded-none border-x-0 border-t-0 bg-transparent focus-visible:ring-0 px-0"
-									/>
-								</Field>
-							)}
-						/>
-						<Controller
-							name="shippingPostalCode"
-							control={form.control}
-							render={({ field, fieldState }) => (
-								<Field data-invalid={fieldState.invalid}>
-									<FieldLabel className="uppercase text-[10px] tracking-widest">
-										Zip Code
-									</FieldLabel>
-									<Input
-										{...field}
-										aria-invalid={fieldState.invalid}
-										className="rounded-none border-x-0 border-t-0 bg-transparent focus-visible:ring-0 px-0"
-									/>
-								</Field>
-							)}
-						/>
+				<fieldset className="space-y-6" disabled={busy}>
+					<legend className="label mb-6 text-foreground">02 · Delivery address</legend>
+					<FormInput control={form.control} name="shipping.fullName" label="Full name" autoComplete="name" />
+					<FormInput control={form.control} name="shipping.address" label="Street address" autoComplete="street-address" />
+					<div className="grid gap-6 sm:grid-cols-2">
+						<FormInput control={form.control} name="shipping.city" label="City" autoComplete="address-level2" />
+						<FormInput control={form.control} name="shipping.state" label="State" autoComplete="address-level1" />
 					</div>
-				</div>
+					<div className="grid gap-6 sm:grid-cols-2">
+						<FormInput control={form.control} name="shipping.postalCode" label="Postal code (optional)" autoComplete="postal-code" />
+						<FormInput control={form.control} name="shipping.country" label="Country" autoComplete="country-name" />
+					</div>
+				</fieldset>
 			</div>
 
-			<Button
-				type="submit"
-				disabled={isProcessing}
-				className="w-full h-16 bg-black text-white hover:bg-neutral-900 rounded-none uppercase font-mono tracking-[0.3em] text-xs transition-all flex items-center justify-between px-8"
-			>
-				{isProcessing ? (
-					<Loader2 className="h-4 w-4 animate-spin mx-auto" />
-				) : (
-					<>
-						<span>Authorize Payment</span>
-						<span className="flex items-center gap-2">
-							{formatPrice({
-								amount: subtotal,
-								isKobo: false,
-							})}{" "}
-							<ArrowRight className="h-4 w-4" />
-						</span>
-					</>
-				)}
-			</Button>
+			<aside className="col-span-4 sm:col-span-8 lg:col-span-4 lg:col-start-9">
+				<div className="border border-border p-6 lg:sticky lg:top-24">
+					<p className="label text-foreground">Summary</p>
+					<ul className="mt-6 divide-y divide-border">
+						{lines.map((line) => (
+							<li key={line.variantId} className="flex gap-4 py-4">
+								<div className="relative aspect-[4/5] w-16 shrink-0 bg-bone">
+									{line.image ? <Image src={line.image} alt="" fill sizes="64px" className="object-cover" /> : null}
+								</div>
+								<div className="flex flex-1 justify-between gap-3">
+									<div>
+										<p className="text-sm font-medium">{line.name}</p>
+										<p className="label mt-1">
+											{line.size} · Qty {line.quantity}
+										</p>
+									</div>
+									<Price amount={line.unitPrice * line.quantity} />
+								</div>
+							</li>
+						))}
+					</ul>
+					<dl className="mt-4 space-y-2 border-t border-border pt-4 text-sm">
+						<div className="flex justify-between">
+							<dt className="text-muted-foreground">Subtotal</dt>
+							<dd>
+								<Price amount={subtotal} />
+							</dd>
+						</div>
+						<div className="flex justify-between">
+							<dt className="text-muted-foreground">Delivery</dt>
+							<dd className="font-mono text-[12px]">Confirmed by email</dd>
+						</div>
+					</dl>
+					<Button type="submit" size="cta" className="mt-6 w-full" disabled={busy}>
+						<Lock className="size-3.5" />
+						{busy ? "Taking you to payment" : `Pay ${formatNaira(subtotal)}`}
+					</Button>
+					<p className="mt-3 text-center text-xs text-muted-foreground">
+						Prices are confirmed on our server before you pay. Payment is handled securely by Paystack.
+					</p>
+				</div>
+			</aside>
 		</form>
 	)
 }

@@ -1,10 +1,14 @@
 import type { NextConfig } from "next";
 
+// Public preview hostname (cloudflared tunnel -> localhost:3100).
+const PREVIEW_HOST = "yudees.jeremiahdavid.online";
+
 const nextConfig: NextConfig = {
-  /* config options here */
+  allowedDevOrigins: [PREVIEW_HOST],
   experimental: {
     serverActions: {
       bodySizeLimit: '5mb',
+      allowedOrigins: [PREVIEW_HOST],
     },
   },
   /* config options here */

@@ -20,21 +20,20 @@ import type { Metadata } from "next/types";
  */
 export function createMetadata(override: Metadata): Metadata {
     return {
+        metadataBase: new URL(config.DOMAIN),
         ...override,
         openGraph: {
             title: override.title ?? undefined,
             description: override.description ?? undefined,
-            url: "https://yudeesatelier.store/",
-            images: "https://yudeesatelier.store/logo-primary.svg",
+            images: "/brand/og.png",
             siteName: config.TITLE,
             ...override.openGraph,
         },
         twitter: {
             card: "summary_large_image",
-            creator: "@yudeesatelier",
             title: override.title ?? undefined,
             description: override.description ?? undefined,
-            images: "https://yudeesatelier.store/logo-primary.svg",
+            images: "/brand/og.png",
             ...override.twitter,
         },
     };
