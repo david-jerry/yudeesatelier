@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { auth } from "@/lib/auth"; // path to your auth file
 import { toNextJsHandler } from "better-auth/next-js";
 import arcjet, {
@@ -14,12 +13,6 @@ import { findIp } from "@arcjet/ip"
 import { config } from "@/config";
 
 if (!config.ARCJET_API_KEY) throw new Error("ARCJET_API_KEY is missing")
-
-const aj = arcjet({
-    key: config.ARCJET_API_KEY!,
-    characteristics: ["userIdOrIp"],
-    rules: [shield({ mode: "LIVE" })],
-})
 
 const botSettings = {
     mode: "LIVE",
@@ -40,13 +33,7 @@ const emailSettings = {
     allow: ["DISPOSABLE"],
 } satisfies EmailOptions
 
-// Create separate instances for different protection levels
-const baseAj = arcjet({
-    key: config.ARCJET_API_KEY!,
-    characteristics: ["userIdOrIp"],
-    rules: [shield({ mode: "LIVE" })],
-})
-
+// Separate instances for different protection levels
 const signupAj = arcjet({
     key: config.ARCJET_API_KEY!,
     characteristics: ["userIdOrIp"],
@@ -112,46 +99,34 @@ export async function POST(request: Request) {
     return authHandlers.POST(clonedRequest)
 }
 
-async function checkArcjet(request: Request) {
-    // 1. CLONE the request before reading the body.
-    // This leaves the original request stream intact for the auth handler later.
-    const clonedRequest = request.clone();
+/** better-auth endpoints, grouped by how hard they are protected. */
+const SIGN_UP_PATHS = ["/sign-up/email"]
+const SENSITIVE_PATHS = ["/sign-in/email", "/forget-password", "/request-password-reset", "/reset-password", "/send-verification-email", "/change-password"]
 
-    // Parse body safely with error handling
-    let bdy: unknown = null;
-
+const readEmail = async (request: Request): Promise<string | null> => {
     try {
-        // 2. Read the body from the CLONED request.
-        const text = await clonedRequest.text();
-        if (text) {
-            bdy = JSON.parse(text);
-        }
-    } catch (error) {
-        // If JSON parsing fails, continue with null body
-        console.error("JSON parsing error:", error);
+        // Read from a clone so the auth handler still gets the body. Never log it: it holds passwords.
+        const body: unknown = JSON.parse(await request.clone().text())
+        if (body && typeof body === "object" && "email" in body && typeof body.email === "string") return body.email
+    } catch {
+        // not JSON: no email to check
     }
-    console.log("Body Message", bdy)
+    return null
+}
 
-    const body = bdy
-
+async function checkArcjet(request: Request) {
+    const path = new URL(request.url).pathname.replace(/^\/api\/auth/, "")
     const session = await auth.api.getSession({ headers: request.headers })
     const userIdOrIp = (session?.user.id ?? findIp(request)) || "127.0.0.1"
 
-    if (request.url.endsWith("/auth/signup")) {
-        if (
-            body &&
-            typeof body === "object" &&
-            "email" in body &&
-            typeof (body as any).email === "string"
-        ) {
-            return signupAj.protect(request, {
-                email: (body as any).email,
-                userIdOrIp
-            })
-        } else {
-            return restrictiveAj.protect(request, { userIdOrIp })
-        }
+    if (SIGN_UP_PATHS.some((p) => path.startsWith(p))) {
+        const email = await readEmail(request)
+        return email
+            ? signupAj.protect(request, { email, userIdOrIp })
+            : restrictiveAj.protect(request, { userIdOrIp })
     }
-
+    if (SENSITIVE_PATHS.some((p) => path.startsWith(p))) {
+        return restrictiveAj.protect(request, { userIdOrIp })
+    }
     return laxAj.protect(request, { userIdOrIp })
 }

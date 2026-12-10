@@ -4,11 +4,20 @@ import db from "@/db";
 import { user } from "@/db/models";
 import { and, desc, eq, ilike, lt, or } from "drizzle-orm";
 import { APIResponse, PaginatedAPIResponse } from "@/types/api"; // Path to your APIResponse model
-import { CLogger, pprint } from "@/lib/logger";
+import { CLogger } from "@/lib/logger";
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { cacheManager } from "@/lib/redis";
-import { FullUserResponse, User } from "@/db/models/user";
+import { User } from "@/db/models/user";
+import { session as sessionTable } from "@/db/models/session";
+import { requireAdmin, requireStaff, toErrorResponse } from "@/lib/session";
+
+/** What the staff user registry shows: no password hashes, no OAuth tokens. */
+export type AdminUserRow = User & {
+    sessions: Pick<typeof sessionTable.$inferSelect, "id" | "token" | "userAgent" | "ipAddress" | "expiresAt">[];
+    orders: { id: string }[];
+    wishlists: { id: string }[];
+};
 
 interface CheckEmailRequest {
     email: string;
@@ -34,6 +43,12 @@ export async function searchUsers({
     query,
     limit = 10
 }: SearchParams): Promise<APIResponse<UserSearchResult[]>> {
+
+    try {
+        await requireStaff();
+    } catch (error) {
+        return toErrorResponse(error, { message: "Unauthorized", code: "UNAUTHORIZED" });
+    }
 
     if (!query.trim()) {
         return {
@@ -61,8 +76,6 @@ export async function searchUsers({
             limit,
         });
 
-        // Use pprint for well-formatted reading in the CLI (per 2026-02-24)
-        pprint(results);
 
         return {
             success: true,
@@ -71,10 +84,11 @@ export async function searchUsers({
             timestamp: new Date(),
         };
 
-    } catch (err: any) {
+    } catch (err: unknown) {
+        const errMessage = err instanceof Error ? err.message : String(err);
         CLogger.error("searchUsers failure", {
             query,
-            error: err.message
+            error: errMessage
         });
 
         return {
@@ -113,11 +127,12 @@ export async function authCheck(): Promise<APIResponse<boolean>> {
             data: true,
             timestamp: new Date(),
         };
-    } catch (error: any) {
-        CLogger.error("Critical failure during authCheck", { error: error.message });
+    } catch (error: unknown) {
+        const errorMessage = error instanceof Error ? error.message : String(error);
+        CLogger.error("Critical failure during authCheck", { error: errorMessage });
         return {
             success: false,
-            message: error.message || "There was an error fetching the user record",
+            message: errorMessage || "There was an error fetching the user record",
             data: false,
             timestamp: new Date(),
             error_code: "AUTH_SYSTEM_FAILURE"
@@ -149,10 +164,11 @@ export async function checkEmailExists({
             error_code: "EMAIL_CHECK_SUCCESS"
         };
 
-    } catch (error: any) {
+    } catch (error: unknown) {
+        const errorMessage = error instanceof Error ? error.message : String(error);
         CLogger.error("Error checking email existence", {
             email,
-            error: error.message
+            error: errorMessage
         });
 
         return {
@@ -179,7 +195,7 @@ export async function getUsers({
     cursor,
     limit = 10,
     search = "",
-}: GetUsersParams): Promise<PaginatedAPIResponse<FullUserResponse>> {
+}: GetUsersParams): Promise<PaginatedAPIResponse<AdminUserRow>> {
 
     // 1. Authorization Guard
     const session = await auth.api.getSession({ headers: await headers() });
@@ -226,14 +242,11 @@ export async function getUsers({
                 // 3. Database Query with Relations
                 const results = await db.query.user.findMany({
                     where: filters.length > 0 ? and(...filters) : undefined,
+                    // Only what the registry renders; counts come from id-only relations.
                     with: {
-                        sessions: true,
-                        accounts: true,
-                        wallet: true,
-                        orders: true,
-                        passkeys: true,
-                        review: true,
-                        wishlists: true,
+                        sessions: { columns: { id: true, token: true, userAgent: true, ipAddress: true, expiresAt: true } },
+                        orders: { columns: { id: true } },
+                        wishlists: { columns: { id: true } },
                     },
                     limit: limit + 1,
                     orderBy: [desc(user.createdAt)],
@@ -248,7 +261,7 @@ export async function getUsers({
                     : undefined;
 
                 return {
-                    records: items,
+                    records: items as AdminUserRow[],
                     pagination: {
                         nextCursor,
                         hasMore: hasNextPage,
@@ -256,7 +269,7 @@ export async function getUsers({
                     }
                 };
             },
-            sanitizedSearch ? 300 : 1800, // 5 mins if searching, 30 mins if generic
+            sanitizedSearch ? 60 : 300, // short: rows carry session data
             cacheTags
         );
 
@@ -289,15 +302,15 @@ export async function updateUserStaffStatus(
     isStaff: boolean
 ): Promise<APIResponse<User>> {
     try {
-        // 1. Authorization Guard
-        const session = await auth.api.getSession({ headers: await headers() });
-        if (!session?.user || (!session.user.isAdmin && !session.user.isStaff)) {
-            return {
-                success: false,
-                message: "Unauthorized: Administrative privileges required",
-                timestamp: new Date(),
-                error_code: "UNAUTHORIZED"
-            };
+        // Granting rights is admin-only, and nobody changes their own rights.
+        let actor;
+        try {
+            actor = await requireAdmin();
+        } catch (error) {
+            return toErrorResponse(error, { message: "Admin access required", code: "UNAUTHORIZED" });
+        }
+        if (actor.id === userId) {
+            return { success: false, message: "You can't change your own access.", timestamp: new Date(), error_code: "FORBIDDEN" };
         }
 
         // 2. Critical Section with withLock (Next.js CacheManager implementation)
@@ -331,15 +344,16 @@ export async function updateUserStaffStatus(
             5      // 5 retries
         );
 
-    } catch (error: any) {
-        if (error.message === "USER_NOT_FOUND") {
+    } catch (error: unknown) {
+        const errorMessage = error instanceof Error ? error.message : String(error);
+        if (errorMessage === "USER_NOT_FOUND") {
             return { success: false, message: "User not found", timestamp: new Date(), error_code: "NOT_FOUND" };
         }
 
-        CLogger.error("updateUserStaffStatus failure", { userId, error: error.message });
+        CLogger.error("updateUserStaffStatus failure", { userId, error: errorMessage });
         return {
             success: false,
-            message: error.message.includes("lock")
+            message: errorMessage.includes("lock")
                 ? "Server busy: could not acquire update lock. Try again."
                 : "Failed to update staff status",
             timestamp: new Date(),
@@ -355,9 +369,14 @@ export async function updateUserBanStatus(
     isBanned: boolean
 ): Promise<APIResponse<User>> {
     try {
-        const session = await auth.api.getSession({ headers: await headers() });
-        if (!session?.user || (!session.user.isAdmin && !session.user.isStaff)) {
-            return { success: false, message: "Unauthorized", timestamp: new Date() };
+        let actor;
+        try {
+            actor = await requireStaff();
+        } catch (error) {
+            return toErrorResponse(error, { message: "Unauthorized", code: "UNAUTHORIZED" });
+        }
+        if (actor.id === userId) {
+            return { success: false, message: "You can't ban yourself.", timestamp: new Date(), error_code: "FORBIDDEN" };
         }
 
         return await cacheManager.withLock(
@@ -365,13 +384,21 @@ export async function updateUserBanStatus(
             async () => {
                 CLogger.warn(`[Admin] Changing ban status`, { userId, isBanned });
 
+                // Admins can't be banned from here; staff can't ban other staff.
                 const [updatedUser] = await db
                     .update(user)
                     .set({ isBanned, updatedAt: new Date() })
-                    .where(eq(user.id, userId))
+                    .where(and(
+                        eq(user.id, userId),
+                        eq(user.isAdmin, false),
+                        actor.isAdmin ? undefined : eq(user.isStaff, false),
+                    ))
                     .returning();
 
                 if (!updatedUser) throw new Error("USER_NOT_FOUND");
+
+                // A ban takes effect immediately: end every session.
+                if (isBanned) await db.delete(sessionTable).where(eq(sessionTable.userId, userId));
 
                 await cacheManager.invalidateByTag("admin_users");
                 await cacheManager.invalidateByTag(`user:${userId}`);
@@ -385,11 +412,12 @@ export async function updateUserBanStatus(
             }
         );
 
-    } catch (error: any) {
-        CLogger.error("updateUserBanStatus failure", { userId, error: error.message });
+    } catch (error: unknown) {
+        const errorMessage = error instanceof Error ? error.message : String(error);
+        CLogger.error("updateUserBanStatus failure", { userId, error: errorMessage });
         return {
             success: false,
-            message: error.message === "USER_NOT_FOUND" ? "User not found" : "Ban action failed",
+            message: errorMessage === "USER_NOT_FOUND" ? "User not found, or you can't ban this account" : "Ban action failed",
             timestamp: new Date()
         };
     }

@@ -5,10 +5,6 @@ export async function proxy(req: NextRequest) {
     const { pathname } = req.nextUrl;
     const cookie = getSessionCookie(req);
 
-    if (!cookie) {
-        console.info("[Middleware] No session cookie found for request to", pathname);
-    }
-    
     const isAuthenticated = !!cookie;
 
     const isProtectedRoute = pathname.startsWith("/dashboard") || pathname.startsWith("/admin");
@@ -22,7 +18,7 @@ export async function proxy(req: NextRequest) {
     // Case 2: Unauthenticated user trying to access protected routes
     if (!isAuthenticated && isProtectedRoute) {
         const loginUrl = new URL('/auth/login', req.url);
-        loginUrl.searchParams.set('redirect', encodeURIComponent(pathname));
+        loginUrl.searchParams.set('redirect', pathname); // searchParams encodes it
         return NextResponse.redirect(loginUrl);
     }
 

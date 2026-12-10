@@ -1,42 +1,51 @@
 import { config } from "@/config";
-import { drizzle } from "drizzle-orm/node-postgres";
-import { Pool } from "@neondatabase/serverless";
+import { drizzle as drizzlePg } from "drizzle-orm/node-postgres";
+import { drizzle as drizzleNeon } from "drizzle-orm/neon-serverless";
+import { Pool as NeonPool } from "@neondatabase/serverless";
 import { Pool as PgPool } from "pg";
 import * as schemas from "@/db/models";
 
-// ────────────────────────────────────────────────
-// Choose connection pool based on environment
-// ────────────────────────────────────────────────
+/**
+ * Driver choice is explicit: Neon's serverless driver only when the database is hosted
+ * on neon.tech (or DB_DRIVER=neon); plain `pg` everywhere else, including local dev.
+ */
+const isNeonHost = (url: string): boolean => {
+    try {
+        return new URL(url).hostname.endsWith("neon.tech");
+    } catch {
+        return false;
+    }
+};
 
-let pool: Pool | PgPool;
+const driver = config.DB_DRIVER ?? (isNeonHost(config.DATABASE_URL) ? "neon" : "pg");
+const logger = config.NODE_ENV === "development";
 
-if (config.NODE_ENV === "development") {
-    // ── Development: use normal PostgreSQL (pg) ─────
-    pool = new PgPool({
-        connectionString: config.DATABASE_URL!,
-        // optional: you can override some settings for local dev
-        max: 10,
-        idleTimeoutMillis: 30000,
-        connectionTimeoutMillis: 2000,
-    });
+const createDb = () => {
+    if (driver === "neon") {
+        return drizzleNeon(new NeonPool({ connectionString: config.DATABASE_URL }), {
+            schema: schemas,
+            casing: "snake_case",
+            logger,
+        });
+    }
+    return drizzlePg(
+        new PgPool({
+            connectionString: config.DATABASE_URL,
+            max: 10,
+            idleTimeoutMillis: 30_000,
+            connectionTimeoutMillis: 5_000,
+        }),
+        { schema: schemas, casing: "snake_case", logger },
+    );
+};
 
-    console.info("[DB] Using normal PostgreSQL driver (development mode)");
-} else {
-    // ── Staging / Production: use Neon serverless ───
-    pool = new Pool({ connectionString: config.DATABASE_URL! });
-    console.info("[DB] Using Neon serverless driver");
-}
+type Db = ReturnType<typeof drizzlePg<typeof schemas>>;
 
-// ────────────────────────────────────────────────
-// Create drizzle instance
-// ────────────────────────────────────────────────
-
-const db: ReturnType<typeof drizzle<typeof schemas>> = drizzle(pool, {
-    schema: schemas,
-    casing: "snake_case", // keeps `usersTable` → `users` in DB
-    logger: config.NODE_ENV === "development", // verbose logging only in dev
-});
+// Reuse one pool across hot reloads in development.
+const globalForDb = globalThis as unknown as { __yaDb?: Db };
+const db: Db = globalForDb.__yaDb ?? (createDb() as unknown as Db);
+if (config.NODE_ENV !== "production") globalForDb.__yaDb = db;
 
 export default db;
-
 export type DbConfig = typeof db;
+export type DbTransaction = Parameters<Parameters<Db["transaction"]>[0]>[0];

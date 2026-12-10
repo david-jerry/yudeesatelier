@@ -1,6 +1,5 @@
 import { config } from "@/config";
 import db from "@/db";
-import * as schemas from "@/db/models";
 import { betterAuth } from "better-auth/minimal"; 
 import { drizzleAdapter } from "@better-auth/drizzle-adapter"; 
 import { passkey } from "@better-auth/passkey"
@@ -12,8 +11,8 @@ import { ResetPasswordEmailHTML } from "@/components/emails/resetPassword";
 import { CryptoService } from "./encryption";
 
 export const auth = betterAuth({
-    secret: config.ENC_KEY_1!,
-    baseUrl: config.BASE_URL!,
+    secret: config.BETTER_AUTH_SECRET,
+    baseURL: config.BASE_URL,
     appName: config.TITLE,
     trustedOrigins: config.TRUSTED_ORIGINS ? config.TRUSTED_ORIGINS : [config.BASE_URL],
     database: drizzleAdapter(db, {
@@ -32,19 +31,25 @@ export const auth = betterAuth({
             },
             subscribed: {
                 type: "boolean",
-                defaultValue: false
+                defaultValue: false,
             },
             isAdmin: {
                 type: "boolean",
-                defaultValue: false
+                defaultValue: false,
+                // Grants rights: never settable from sign-up or update-user input.
+                input: false,
             },
             isStaff: {
                 type: "boolean",
-                defaultValue: false
+                defaultValue: false,
+                // Grants rights: never settable from sign-up or update-user input.
+                input: false,
             },
             isBanned: {
                 type: "boolean",
-                defaultValue: false
+                defaultValue: false,
+                // Grants rights: never settable from sign-up or update-user input.
+                input: false,
             },
         }
     },
@@ -76,7 +81,7 @@ export const auth = betterAuth({
         requireEmailVerification: true,
         revokeSessionsOnPasswordReset: true,
         maxPasswordLength: 128,
-        minPasswordLength: 5,
+        minPasswordLength: 8,
         password: {
             hash: async (password) => {
                 // Use the same hashing method as the one in lib/encryption.ts
