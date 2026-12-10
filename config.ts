@@ -26,7 +26,7 @@ export const config = {
     // Application URLs and Emails
     TRUSTED_ORIGINS: process.env.TRUSTED_ORIGINS
         ? process.env.TRUSTED_ORIGINS.split(",").map((o) => o.trim()).filter(Boolean)
-        : ["http://localhost:3000", "http://127.0.0.1:3000", "https://yudeesatelier.vercel.app"],
+        : ["http://localhost:3000", "http://127.0.0.1:3000", "https://www.yudeesatelier.shop", "https://yudeesatelier.shop"],
     BASE_URL: process.env.NEXT_PUBLIC_BETTER_AUTH_BASE_URL || "http://localhost:3000",
     DOMAIN: process.env.DOMAIN || "http://localhost:3000",
     NEXT_PUBLIC_DOMAIN: process.env.DOMAIN || "http://localhost:3000",

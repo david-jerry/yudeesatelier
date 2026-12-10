@@ -46,7 +46,7 @@ export function createMetadata(override: Metadata): Metadata {
  * Uses localhost in development mode; otherwise, uses the configured BASE_URL.
  * @example
  * ```typescript
- * console.log(baseUrl); // Outputs: http://localhost:3000 in dev, https://yudeesatelier.store/ in prod
+ * console.log(baseUrl); // Outputs: http://localhost:3000 in dev, https://www.yudeesatelier.shop in prod
  * ```
  * @returns {URL} The base URL as a URL object.
  */
