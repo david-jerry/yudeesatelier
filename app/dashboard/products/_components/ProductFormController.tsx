@@ -18,24 +18,9 @@ import {
 } from "@/actions/products"
 import { ResponsiveModal } from "@/components/common/ResponsiveModal"
 import { ProductForm } from "./ProductForm"
+import { useImageUpload } from "@/hooks/useImageUpload"
+import { unwrap } from "@/lib/unwrap"
 
-/**
- * Utility to convert File to Base64 for server-side processing.
- */
-const fileToBase64 = (
-	file: File,
-): Promise<{ base64Data: string; fileName: string }> => {
-	return new Promise((resolve, reject) => {
-		const reader = new FileReader()
-		reader.readAsDataURL(file)
-		reader.onload = () =>
-			resolve({
-				base64Data: reader.result as string,
-				fileName: file.name,
-			})
-		reader.onerror = (error) => reject(error)
-	})
-}
 
 export type ProductModalProps = {
 	/**
@@ -63,6 +48,7 @@ export function ProductActionModal({
 	const [imagesToDelete, setImagesToDelete] = React.useState<string[]>([])
 
 	const queryClient = useQueryClient()
+	const { uploadAll, progress } = useImageUpload()
 
 	// Sync external open state
 	React.useEffect(() => {
@@ -119,28 +105,27 @@ export function ProductActionModal({
 	})
 
 	const { mutate, isPending } = useMutation({
+		mutationKey: ["products", "save"],
 		mutationFn: async (values: FullProductInsertValues) => {
-			const base64Images = await Promise.all(files.map(fileToBase64))
-
+			// Photos go straight to Cloudinary; the action only receives their URLs.
+			const images = await uploadAll(files)
 			if (initialData?.id) {
-				return await updateFullProduct(
-					{ ...values, id: initialData.id },
-					base64Images,
-					imagesToDelete,
-				)
+				const response = await updateFullProduct({ ...values, id: initialData.id }, images, imagesToDelete)
+				unwrap(response)
+				return { message: response.message }
 			}
-			return await createFullProduct(values, base64Images)
+			const response = await createFullProduct(values, images)
+			unwrap(response)
+			return { message: response.message }
 		},
-		onSuccess: (res) => {
-			if (res.success) {
-				toast.success(res.message)
-				queryClient.invalidateQueries({ queryKey: ["products_list"] })
-				queryClient.invalidateQueries({ queryKey: ["tags_list"] })
-				handleClose()
-			} else {
-				toast.error(res.message)
-			}
+		onSuccess: ({ message }) => {
+			toast.success(message)
+			queryClient.invalidateQueries({ queryKey: ["products_list"] })
+			queryClient.invalidateQueries({ queryKey: ["tags_list"] })
+			queryClient.invalidateQueries({ queryKey: ["shop"] })
+			handleClose()
 		},
+		onError: (error) => toast.error(error.message),
 	})
 
 	const handleClose = () => {
@@ -163,9 +148,10 @@ export function ProductActionModal({
 				form={form}
 				onSubmit={(values) => mutate(values)}
 				isPending={isPending}
+				uploadProgress={progress}
 				files={files}
 				setFiles={setFiles}
-				existingImages={initialData?.images}
+				existingImages={initialData?.images?.filter((image) => !imagesToDelete.includes(image.urlId))}
 				availableTags={tagsRes?.data || []}
 				onDeleteExistingImage={(urlId) =>
 					setImagesToDelete((p) => [...p, urlId])

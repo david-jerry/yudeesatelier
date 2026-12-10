@@ -1,5 +1,8 @@
 "use client"
 
+import { toast } from "sonner"
+import { checkImageFile } from "@/lib/upload-image"
+
 import * as React from "react"
 import { useFieldArray, UseFormReturn, Controller } from "react-hook-form"
 import {
@@ -48,6 +51,8 @@ interface ProductFormProps {
 	form: UseFormReturn<FullProductInsertValues>
 	onSubmit: (values: FullProductInsertValues) => void
 	isPending: boolean
+	/** 0–1 while photos upload, null otherwise. */
+	uploadProgress?: number | null
 	files: File[]
 	setFiles: React.Dispatch<React.SetStateAction<File[]>>
 	existingImages?: { url: string; urlId: string }[]
@@ -59,6 +64,7 @@ export function ProductForm({
 	form,
 	onSubmit,
 	isPending,
+	uploadProgress = null,
 	files,
 	setFiles,
 	existingImages = [],
@@ -74,11 +80,17 @@ export function ProductForm({
 	const [newTagName, setNewTagName] = React.useState("")
 
 	const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-		if (e.target.files) {
-			const newFiles = Array.from(e.target.files)
-			setFiles((prev) => [...prev, ...newFiles])
-		}
+		const picked = Array.from(e.target.files ?? [])
+		e.target.value = "" // let the same file be picked again after removing it
+		const rejected = picked.map(checkImageFile).filter((problem): problem is string => Boolean(problem))
+		rejected.forEach((problem) => toast.error(problem))
+		const accepted = picked.filter((file) => !checkImageFile(file))
+		if (accepted.length > 0) setFiles((prev) => [...prev, ...accepted])
 	}
+
+	// One object URL per file, revoked when the file list changes or the form closes.
+	const previews = React.useMemo(() => files.map((file) => URL.createObjectURL(file)), [files])
+	React.useEffect(() => () => previews.forEach((url) => URL.revokeObjectURL(url)), [previews])
 
 	const handleCreateTag = () => {
 		if (!newTagName) return
@@ -108,7 +120,7 @@ export function ProductForm({
 							multiple
 							className="hidden"
 							onChange={handleFileChange}
-							accept="image/*"
+							accept="image/jpeg,image/png,image/webp,image/avif"
 						/>
 					</label>
 				</div>
@@ -149,7 +161,7 @@ export function ProductForm({
 							className="relative aspect-3/4 border border-dashed border-primary/20 bg-primary/5 flex items-center justify-center overflow-hidden group"
 						>
 							<Image
-								src={URL.createObjectURL(file)}
+								src={previews[idx]}
 								alt="Preview"
 								fill
 								className="object-cover opacity-60"
@@ -487,10 +499,14 @@ export function ProductForm({
 
 			<Button
 				type="submit"
-				disabled={isPending}
+				disabled={isPending || uploadProgress !== null}
 				className="w-full rounded-none h-14 bg-primary text-[11px] uppercase tracking-[0.4em] hover:bg-primary/90 transition-all"
 			>
-				{isPending ? "Archiving Piece..." : "Synchronize Piece"}
+				{uploadProgress !== null
+					? `Uploading photos ${Math.round(uploadProgress * 100)}%`
+					: isPending
+						? "Saving"
+						: "Save product"}
 			</Button>
 		</form>
 	)

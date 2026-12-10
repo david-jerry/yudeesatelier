@@ -21,17 +21,23 @@ import {
     type TagInsertValues,
 } from "@/db/models/product"
 import { orderItem } from "@/db/models/order"
-import { inngest } from "@/inngest/client"
+import { destroyImages, uploadedImageSchema, type UploadedImage } from "@/lib/cloudinary"
 import { CLogger } from "@/lib/logger"
 import { cacheManager } from "@/lib/redis"
 import { requireStaff, toErrorResponse } from "@/lib/session"
 import type { APIResponse, PaginatedAPIResponse } from "@/types/api"
 
-type UploadFile = { base64Data: string; fileName: string }
+/** Photos are uploaded by the browser straight to Cloudinary; only their URLs arrive here. */
+const uploadsSchema = z.array(uploadedImageSchema).max(12)
 
-const uploadsSchema = z
-    .array(z.object({ base64Data: z.string().startsWith("data:image/").max(7_000_000), fileName: z.string().max(200) }))
-    .max(12)
+const insertImages = async (tx: DbTransaction, productId: string, images: UploadedImage[]) => {
+    if (images.length === 0) return
+    // url_id is unique, so a retried save can't attach the same photo twice.
+    await tx
+        .insert(productImage)
+        .values(images.map((image) => ({ productId, url: image.url, urlId: image.urlId })))
+        .onConflictDoNothing()
+}
 
 const listSchema = z.object({
     cursor: z.iso.datetime().optional(),
@@ -113,9 +119,7 @@ export async function deleteProduct(id: string): Promise<APIResponse<null>> {
         }
 
         await db.delete(product).where(eq(product.id, productId))
-        if (piece.images.length > 0) {
-            await inngest.send({ name: "file/delete.cloud", data: { publicIds: piece.images.map((i) => i.urlId) } })
-        }
+        await destroyImages(piece.images.map((i) => i.urlId))
         await purgeProductCaches(piece.id, piece.slug, piece.tagId ?? undefined)
         return { success: true, message: "Product deleted", data: null, timestamp: new Date() }
     } catch (error) {
@@ -166,28 +170,12 @@ async function insertVariants(tx: DbTransaction, productId: string, variants: Va
     if (measurements.length > 0) await tx.insert(productMeasurement).values(measurements)
 }
 
-const queueUploads = async (productId: string, slug: string, files: UploadFile[]) => {
-    if (files.length === 0) return
-    await inngest.send({
-        name: "file/process.upload",
-        data: {
-            files,
-            targetTable: "productImage",
-            urlColumn: "url",
-            idColumn: "urlId",
-            linkColumn: "productId",
-            linkId: productId,
-            folder: `products/${slug}`,
-        },
-    })
-}
-
 /** Staff: create a product with sizes and measurements in one transaction. */
-export async function createFullProduct(values: FullProductInsertValues, base64Images: UploadFile[]): Promise<APIResponse<Product>> {
+export async function createFullProduct(values: FullProductInsertValues, images: UploadedImage[] = []): Promise<APIResponse<Product>> {
     try {
         await requireStaff()
         const input = fullProductInsertSchema.parse(values)
-        const uploads = uploadsSchema.parse(base64Images)
+        const uploads = uploadsSchema.parse(images)
 
         const created = await db.transaction(async (tx) => {
             if (input.tagId) {
@@ -208,15 +196,15 @@ export async function createFullProduct(values: FullProductInsertValues, base64I
                 .returning()
             if (!row) return null
             await insertVariants(tx, row.id, input.sizeVariants)
+            await insertImages(tx, row.id, uploads)
             return row
         })
         if (!created) return { success: false, message: "A product with this name or slug already exists.", error_code: "DUPLICATE", timestamp: new Date() }
 
-        await queueUploads(created.id, created.slug, uploads)
         await purgeProductCaches(created.id, created.slug, created.tagId ?? undefined)
         return {
             success: true,
-            message: uploads.length > 0 ? "Product saved. Images are uploading." : "Product saved.",
+            message: "Product saved.",
             data: created,
             timestamp: new Date(),
         }
@@ -232,7 +220,7 @@ export async function createFullProduct(values: FullProductInsertValues, base64I
  */
 export async function updateFullProduct(
     values: FullProductUpdateValues,
-    newImages: UploadFile[] = [],
+    newImages: UploadedImage[] = [],
     imagesToDelete: string[] = [],
 ): Promise<APIResponse<{ id: string; keptSizes: number }>> {
     try {
@@ -306,12 +294,12 @@ export async function updateFullProduct(
                 if (removeImages.length > 0) {
                     await tx.delete(productImage).where(and(eq(productImage.productId, id), inArray(productImage.urlId, removeImages)))
                 }
+                await insertImages(tx, id, uploads)
                 return { id, keptSizes }
             }),
         )
 
-        if (removeImages.length > 0) await inngest.send({ name: "file/delete.cloud", data: { publicIds: removeImages } })
-        await queueUploads(input.id, input.slug ?? before.slug, uploads)
+        await destroyImages(removeImages)
         await purgeProductCaches(input.id, input.slug ?? before.slug, input.tagId ?? before.tagId ?? undefined, before.slug, before.tagId ?? undefined)
 
         return {
