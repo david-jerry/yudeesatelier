@@ -1,6 +1,6 @@
 "use server"
 
-import DOMPurify from "isomorphic-dompurify"
+import { sanitizeRichText } from "@/lib/sanitize"
 import { and, asc, count, desc, eq, exists, ilike, max, ne, sql, type SQL } from "drizzle-orm"
 import { z } from "zod"
 import db from "@/db"
@@ -218,7 +218,7 @@ export async function getProductDetail(slug: string): Promise<APIResponse<Produc
                 const detail: ProductDetailDTO = {
                     ...toCard({ ...row, sizeVariants: row.sizeVariants } as CardRow),
                     images: row.images.map((i) => ({ url: i.url, alt: row.name })),
-                    description: row.description ? DOMPurify.sanitize(row.description) : null,
+                    description: row.description ? sanitizeRichText(row.description) : null,
                     stock: row.stock,
                     variants: row.sizeVariants
                         .map((v) => ({
