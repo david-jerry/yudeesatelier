@@ -30,6 +30,7 @@ export class CacheManager {
     private static instance: CacheManager;
     private client: Redis;
     private prefix: string;
+    private inflight = new Map<string, Promise<unknown>>();
 
     private constructor(prefix: string = "cache") {
         this.prefix = prefix;
@@ -135,8 +136,10 @@ export class CacheManager {
         const legacyTagKey = `${this.prefix}:tags:${tag}`; // Catch any old formatted keys
 
         // Fetch members of both the new and old tag formatting
-        const keys = await this.client.smembers(tagKey);
-        const legacyKeys = await this.client.smembers(legacyTagKey);
+        const [keys, legacyKeys] = await Promise.all([
+            this.client.smembers(tagKey),
+            this.client.smembers(legacyTagKey),
+        ]);
 
         // Combine all keys and the tag sets themselves into one array
         const keysToDelete = [...keys, ...legacyKeys, tagKey, legacyTagKey];
@@ -147,7 +150,7 @@ export class CacheManager {
         if (uniqueKeysToDelete.length > 0) {
             // Because the items in the set were stored as full keys (e.g. "cache:products:..."), 
             // we do NOT format them again. We just pass them straight to .del()
-            await this.client.del(...uniqueKeysToDelete);
+            await this.client.unlink(...uniqueKeysToDelete);
             CLogger.info(`[REDIS] Invalidated ${keys.length + legacyKeys.length} items for tag: ${tag}`);
         }
     }
@@ -156,25 +159,28 @@ export class CacheManager {
      * Invalidate keys matching a pattern (e.g. "product:*")
      */
     public async invalidatePattern(pattern: string): Promise<void> {
-        const fullPattern = this.formatKey(pattern); // formatKey ensures no double prefix
-        const keys = await this.client.keys(fullPattern);
+        const deleted = await this.deleteMatching(this.formatKey(pattern));
+        if (deleted > 0) CLogger.info(`[REDIS] Invalidated ${deleted} keys matching pattern: ${pattern}`);
+    }
 
-        if (keys.length > 0) {
-            await this.client.del(...keys);
-            CLogger.info(`[REDIS] Invalidated ${keys.length} keys matching pattern: ${pattern}`);
-        }
+    /** SCAN-based delete: never blocks Redis the way KEYS does. */
+    private async deleteMatching(match: string): Promise<number> {
+        let cursor = "0";
+        let deleted = 0;
+        do {
+            const [next, keys] = await this.client.scan(cursor, "MATCH", match, "COUNT", 500);
+            cursor = next;
+            if (keys.length > 0) deleted += await this.client.unlink(...keys);
+        } while (cursor !== "0");
+        return deleted;
     }
 
     /**
      * Flush all cache keys associated with this application prefix
      */
     public async flushAll(): Promise<void> {
-        const pattern = `${this.prefix}:*`;
-        const keys = await this.client.keys(pattern);
-        if (keys.length > 0) {
-            await this.client.del(...keys);
-            CLogger.info(`[REDIS] Flushed all keys with prefix: ${this.prefix}`);
-        }
+        const deleted = await this.deleteMatching(`${this.prefix}:*`);
+        CLogger.info(`[REDIS] Flushed ${deleted} keys with prefix: ${this.prefix}`);
     }
 
     /**
@@ -187,11 +193,40 @@ export class CacheManager {
         tags: string[] = []
     ): Promise<T> {
         const cached = await this.get<T>(key);
-        if (cached) return cached;
+        if (cached !== null) return cached; // only a missing key is a miss: 0, "", [] are valid values
 
-        const freshData = await fetchFn();
-        await this.set(key, freshData, ttl, tags);
-        return freshData;
+        // Single-flight within this process: concurrent misses share one fetch.
+        const pending = this.inflight.get(key) as Promise<T> | undefined;
+        if (pending) return pending;
+
+        const run = (async () => {
+            try {
+                const freshData = await fetchFn();
+                if (freshData !== undefined) await this.set(key, freshData, ttl, tags);
+                return freshData;
+            } finally {
+                this.inflight.delete(key);
+            }
+        })();
+        this.inflight.set(key, run);
+        return run;
+    }
+
+    /**
+     * Run `fn` at most once per key within `ttl` seconds, across processes, and return the
+     * first result to every caller. Used for idempotent writes keyed by a client token.
+     */
+    public async once<T>(key: string, ttl: number, fn: () => Promise<T>): Promise<T> {
+        const resultKey = `once:${key}`;
+        const existing = await this.get<{ value: T }>(resultKey);
+        if (existing !== null) return existing.value;
+        return this.withLock(`once:${key}`, async () => {
+            const again = await this.get<{ value: T }>(resultKey);
+            if (again !== null) return again.value;
+            const value = await fn();
+            await this.set(resultKey, { value }, ttl);
+            return value;
+        }, 30_000, 40);
     }
 
     /**
@@ -199,7 +234,7 @@ export class CacheManager {
      */
     public async acquireLock(resource: string, ttl: number = 5000): Promise<string | null> {
         const lockKey = `${this.prefix}:lock:${resource}`;
-        const token = Math.random().toString(36).substring(2);
+        const token = crypto.randomUUID();
 
         const acquired = await this.client.set(lockKey, token, 'PX', ttl, 'NX');
 
@@ -242,7 +277,7 @@ export class CacheManager {
             token = await this.acquireLock(resource, ttl);
             if (!token) {
                 attempt++;
-                await new Promise(res => setTimeout(res, 100 * attempt));
+                await new Promise(res => setTimeout(res, Math.min(100 * attempt, 500)));
             }
         }
 
