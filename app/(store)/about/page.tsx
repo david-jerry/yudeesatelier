@@ -4,10 +4,15 @@ import { Mark } from "@/components/brand/Mark"
 import { Button } from "@/components/ui/button"
 import { FadeIn, RevealText } from "@/components/store/Reveal"
 import { ProcessSection } from "../_home/HomeSections"
+import { JsonLd } from "@/components/seo/JsonLd"
+import { FAQ } from "@/content/policies"
+import { breadcrumbJsonLd, faqJsonLd } from "@/lib/seo/json-ld"
+import { AboutFaq, FindUs, OrderingFacts } from "./_components/AboutSections"
 
 export const metadata: Metadata = {
 	title: "The atelier · Yudee's Atelier",
-	description: "Yudee's Atelier makes clothing to order: measured, cut and finished by hand.",
+	description:
+		"Yudee's Atelier makes clothing to order: measured, cut and finished by hand. How ordering, sizing, payment and returns work.",
 	alternates: { canonical: "/about" },
 }
 
@@ -21,6 +26,15 @@ const PRINCIPLES = [
 export default function AboutPage() {
 	return (
 		<>
+			<JsonLd
+				data={[
+					breadcrumbJsonLd([
+						{ name: "Home", path: "/" },
+						{ name: "The atelier", path: "/about" },
+					]),
+					faqJsonLd(FAQ),
+				]}
+			/>
 			<section className="surface-ink page-x flex min-h-svh flex-col justify-end pt-32 pb-16">
 				<p className="label">The atelier</p>
 				<RevealText
@@ -62,6 +76,9 @@ export default function AboutPage() {
 			</section>
 
 			<ProcessSection />
+			<OrderingFacts />
+			<AboutFaq />
+			<FindUs />
 
 			<section className="surface-ink page-x flex flex-col items-start gap-8 py-24 lg:py-32">
 				<RevealText lines={["Find your piece"]} className="display text-[clamp(56px,9vw,144px)]" />

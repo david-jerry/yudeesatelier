@@ -3,13 +3,15 @@
 import { useEffect, useRef, useState } from "react"
 import { SlidersHorizontal, Search } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet"
+import { Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet"
 import { ProductGrid, ProductGridSkeleton } from "@/components/store/ProductGrid"
 import { useShopFacets, useShopProducts } from "@/hooks/useShop"
 import { useShopParams } from "@/hooks/useShopParams"
 import { useDebounce } from "@/hooks/use-debounce"
-import { toShopQuery } from "@/lib/shop-params"
+import { countActiveFilters, toShopQuery } from "@/lib/shop-params"
+import { ActiveFilters } from "./ActiveFilters"
 import { ShopFilters } from "./ShopFilters"
+import { SortSelect } from "./SortSelect"
 
 export const ShopView = () => {
 	const { filters, setParams, clear, autoFocusSearch } = useShopParams()
@@ -17,6 +19,17 @@ export const ShopView = () => {
 	const { data: facets } = useShopFacets()
 	const products = query.data?.pages.flatMap((page) => page.records) ?? []
 	const activeTag = facets?.tags.find((tag) => tag.slug === filters.tag)
+	const activeCount = countActiveFilters(filters)
+	// Clearing the search from a chip or "clear all" remounts the box so its text resets.
+	const [searchKey, setSearchKey] = useState(0)
+	const removeFilter = (updates: Record<string, undefined>) => {
+		if ("q" in updates) setSearchKey((key) => key + 1)
+		setParams(updates)
+	}
+	const clearAll = () => {
+		setSearchKey((key) => key + 1)
+		clear()
+	}
 
 	return (
 		<div className="page-x pt-28 pb-24 lg:pt-36">
@@ -26,17 +39,29 @@ export const ShopView = () => {
 					<h1 className="display mt-3 text-[clamp(56px,9vw,144px)]">{activeTag?.name ?? "Shop"}</h1>
 				</div>
 				<div className="flex items-center gap-3">
-					<SearchBox initial={filters.search ?? ""} autoFocus={autoFocusSearch} onSearch={(q) => setParams({ q })} />
+					<SearchBox key={searchKey} initial={filters.search ?? ""} autoFocus={autoFocusSearch} onSearch={(q) => setParams({ q })} />
 					<Sheet>
 						<SheetTrigger asChild>
 							<Button variant="outline" className="h-10 gap-2 font-mono text-[11px] uppercase tracking-[0.08em] lg:hidden">
 								<SlidersHorizontal className="size-3.5" /> Filter
+								{activeCount > 0 ? (
+									<span className="grid size-5 place-items-center bg-foreground text-[10px] text-background" aria-label={`${activeCount} active`}>
+										{activeCount}
+									</span>
+								) : null}
 							</Button>
 						</SheetTrigger>
 						<SheetContent side="left" className="w-full overflow-y-auto p-6 pt-14 sm:max-w-sm">
-							<SheetTitle className="label text-foreground">Filter and sort</SheetTitle>
+							<SheetTitle className="label text-foreground">Filters</SheetTitle>
 							<SheetDescription className="sr-only">Narrow the collection</SheetDescription>
-							<ShopFilters />
+							<div className="mt-6">
+								<ShopFilters />
+							</div>
+							<SheetClose asChild>
+								<Button size="cta" className="mt-10 w-full">
+									{query.isPending ? "Show pieces" : `Show ${products.length}${query.hasNextPage ? "+" : ""} ${products.length === 1 ? "piece" : "pieces"}`}
+								</Button>
+							</SheetClose>
 						</SheetContent>
 					</Sheet>
 				</div>
@@ -50,6 +75,12 @@ export const ShopView = () => {
 				</aside>
 
 				<section className="col-span-4 sm:col-span-8 lg:col-span-9" aria-live="polite" aria-busy={query.isPending}>
+					<div className="mb-8 flex flex-col-reverse gap-4 sm:flex-row sm:items-start sm:justify-between">
+						<ActiveFilters filters={filters} facets={facets} onRemove={removeFilter} onClearAll={clearAll} />
+						<div className="sm:ml-auto">
+							<SortSelect value={filters.sort} onChange={(sort) => setParams({ sort: sort === "new" ? undefined : sort })} />
+						</div>
+					</div>
 					{query.isPending ? (
 						<ProductGridSkeleton columns={3} count={6} />
 					) : query.isError ? (
@@ -62,7 +93,7 @@ export const ShopView = () => {
 						<EmptyState
 							title="Nothing matches"
 							body="Try a different size or category, or clear your filters."
-							action={{ label: "Clear filters", onClick: clear }}
+							action={{ label: "Clear filters", onClick: clearAll }}
 						/>
 					) : (
 						<>

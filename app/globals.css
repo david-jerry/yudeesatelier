@@ -18,6 +18,8 @@
   --color-graphite: var(--graphite);
   --color-line: var(--line);
   --color-signal: var(--signal);
+  --color-rose: var(--rose);
+  --color-blush: var(--blush);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -64,6 +66,10 @@
   --graphite: #6e6a64;
   --line: rgb(11 11 11 / 0.12);
   --signal: #b3261e;
+  /* Brand pink (client request, Dec 2026). Rose passes AA with paper text (4.9:1). */
+  --rose: #b83a6b;
+  --rose-light: #ec8fb3; /* pink on ink surfaces, with ink text */
+  --blush: #f3d6e0;
 
   --radius: 0rem;
   --background: var(--paper);
@@ -72,31 +78,31 @@
   --card-foreground: var(--ink);
   --popover: var(--paper);
   --popover-foreground: var(--ink);
-  --primary: var(--ink);
+  --primary: var(--rose);
   --primary-foreground: var(--paper);
   --secondary: var(--bone);
   --secondary-foreground: var(--ink);
   --muted: var(--bone);
   --muted-foreground: var(--graphite);
-  --accent: var(--bone);
+  --accent: var(--blush);
   --accent-foreground: var(--ink);
   --destructive: var(--signal);
   --border: var(--line);
   --input: rgb(11 11 11 / 0.22);
-  --ring: var(--ink);
-  --chart-1: #0b0b0b;
+  --ring: var(--rose);
+  --chart-1: #b83a6b;
   --chart-2: #3d3a36;
   --chart-3: #6e6a64;
   --chart-4: #a39e96;
   --chart-5: #d4cfc7;
   --sidebar: #efece6;
   --sidebar-foreground: var(--ink);
-  --sidebar-primary: var(--ink);
+  --sidebar-primary: var(--rose);
   --sidebar-primary-foreground: var(--paper);
-  --sidebar-accent: var(--bone);
+  --sidebar-accent: var(--blush);
   --sidebar-accent-foreground: var(--ink);
   --sidebar-border: var(--line);
-  --sidebar-ring: var(--ink);
+  --sidebar-ring: var(--rose);
 }
 
 /* Inverted surfaces: dark mode, and dark sections on light pages (.surface-ink) */
@@ -108,7 +114,7 @@
   --card-foreground: var(--paper);
   --popover: #141414;
   --popover-foreground: var(--paper);
-  --primary: var(--paper);
+  --primary: var(--rose-light);
   --primary-foreground: var(--ink);
   --secondary: #1d1d1d;
   --secondary-foreground: var(--paper);
@@ -119,10 +125,10 @@
   --destructive: #e5534b;
   --border: rgb(245 243 239 / 0.15);
   --input: rgb(245 243 239 / 0.22);
-  --ring: var(--paper);
+  --ring: var(--rose-light);
   --sidebar: #101010;
   --sidebar-foreground: var(--paper);
-  --sidebar-primary: var(--paper);
+  --sidebar-primary: var(--rose-light);
   --sidebar-primary-foreground: var(--ink);
   --sidebar-accent: #1d1d1d;
   --sidebar-accent-foreground: var(--paper);
@@ -147,7 +153,7 @@
     text-rendering: optimizeLegibility;
   }
   ::selection {
-    background: var(--ink);
+    background: var(--rose);
     color: var(--paper);
   }
   :focus-visible {

@@ -29,20 +29,28 @@ Buttons say what happens: "Add to bag", "Checkout", "Pay ₦48,000".
 
 ## 2. Colour
 
-Strict monochrome plus one functional red. Defined as CSS variables in `app/globals.css`
-and mapped onto the shadcn tokens.
+Monochrome base with one brand pink (client request, December 2026) and one
+functional red. Defined as CSS variables in `app/globals.css` and mapped onto the shadcn
+tokens: `--primary` is rose, `--accent` is blush.
 
 | Token | Value | Role |
 |---|---|---|
-| `--ink` | `#0B0B0B` | text, primary buttons, dark sections |
+| `--ink` | `#0B0B0B` | text, dark sections |
 | `--paper` | `#F5F3EF` | page background (warm off-white, never pure white) |
-| `--bone` | `#E9E5DE` | image placeholders, hovered rows, subtle fills |
+| `--bone` | `#E9E5DE` | image placeholders, subtle fills |
 | `--graphite` | `#6E6A64` | secondary text, captions |
 | `--line` | `#0B0B0B1F` | 1px rules and borders |
+| `--rose` | `#B83A6B` | **primary**: primary buttons, active states, focus rings, links on hover, selection |
+| `--rose-light` | `#EC8FB3` | primary on dark (ink) sections, with ink text (8.6:1) |
+| `--blush` | `#F3D6E0` | accent: hovered rows, selected items, soft highlights |
 | `--signal` | `#B3261E` | errors and sold-out only |
 
+Pink is an accent, not a wash: use it for the one action that matters on a screen and
+for active/selected state. Large areas stay paper or ink. Text on rose is paper (4.9:1,
+use 14px+ or bold); never put graphite text on rose.
+
 Dark sections (hero, footer, about) invert: background `--ink`, text `--paper`,
-rules `#F5F3EF26`. Contrast: body text ≥ 7:1, captions ≥ 4.5:1.
+rules `#F5F3EF26`, primary `--rose-light`. Contrast: body text ≥ 7:1, captions ≥ 4.5:1.
 
 ## 3. Type
 
@@ -92,7 +100,7 @@ Every component is built from shadcn primitives and lives in one place.
 - **Filters** (`components/store/FilterSheet.tsx`): left `Sheet` on mobile, sticky
   column on desktop. Category list, size chips, price range slider. URL search params
   are the source of truth so filtered views can be shared.
-- **Buttons**: primary = ink fill, paper text, mono label, 52px tall, square. Secondary
+- **Buttons**: primary = rose fill, paper text, mono label, 52px tall, square. Secondary
   = 1px ink outline. Text links = underline on hover, offset 4px.
 - **Accordion** for product details, size & fit, delivery & returns.
 - **Toasts**: sonner, bottom-centre, ink background, mono text.

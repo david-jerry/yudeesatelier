@@ -43,13 +43,9 @@ export const config = {
     DB_DRIVER: process.env.DB_DRIVER as "pg" | "neon" | undefined,
     REDIS_URL: process.env.REDIS_URL || "redis://localhost:6379",
 
-    // Company Information
-    ADDRESS: process.env.ADDRESS || "123 Financial District, Suite 100",
-    CITY: process.env.CITY || "San Francisco",
-    STATE: process.env.STATE || "Texas",
-    ZIP_CODE: process.env.ZIP_CODE || "20101",
-    EMAIL_COMPLAINTS: process.env.SUPPORT_EMAIL || "complaints@yudeesatelier.com",
-    PHONE_NUMBER: process.env.PHONE_NUMBER || "+1 (234) 384 7729",
+    // Customer contact shown on the legal pages. Optional: when unset, the pages point
+    // customers to Instagram instead. No made-up fallback.
+    SUPPORT_EMAIL: process.env.SUPPORT_EMAIL || undefined,
 
     // Third-Party Service Keys
     CLOUDINARY_NAME: process.env.NEXT_PUBLIC_CLOUDINARY_NAME,

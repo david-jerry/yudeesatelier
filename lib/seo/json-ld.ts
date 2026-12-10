@@ -145,3 +145,14 @@ export const eventJsonLd = (event: BrandEvent): Thing => ({
 		url: event.url ?? absoluteUrl("/events"),
 	},
 })
+
+/** Questions and answers shown on a page, so assistants can quote them accurately. */
+export const faqJsonLd = (items: { question: string; answer: string }[]): Thing => ({
+	"@context": "https://schema.org",
+	"@type": "FAQPage",
+	mainEntity: items.map((item) => ({
+		"@type": "Question",
+		name: item.question,
+		acceptedAnswer: { "@type": "Answer", text: item.answer },
+	})),
+})

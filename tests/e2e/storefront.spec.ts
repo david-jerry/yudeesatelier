@@ -56,16 +56,40 @@ test.describe("storefront", () => {
 		await expect(page.getByText("Enter your street address")).toBeVisible()
 	})
 
-	test("sound control turns on, off, and closes to a dot", async ({ page }) => {
+	test("music is on by default and the header toggle turns it off for good", async ({ page }) => {
 		await page.goto("/about")
-		const toggle = page.getByRole("button", { name: /sound off/i })
-		await expect(toggle).toBeVisible()
-		await toggle.click()
-		await expect(page.getByRole("button", { name: /sound on/i })).toHaveAttribute("aria-pressed", "true")
-		await page.getByRole("button", { name: "Close sound control" }).click()
-		await expect(page.getByRole("button", { name: "Show sound control" })).toBeVisible()
+		const off = page.getByRole("button", { name: "Turn music off" })
+		await expect(off).toHaveAttribute("aria-pressed", "true")
+		await off.click()
+		await expect(page.getByRole("button", { name: "Turn music on" })).toHaveAttribute("aria-pressed", "false")
 		await page.reload()
-		await expect(page.getByRole("button", { name: "Show sound control" })).toBeVisible()
+		await expect(page.getByRole("button", { name: "Turn music on" })).toBeVisible()
+	})
+
+	test("phone menu: sound switch and menu search work", async ({ page }, testInfo) => {
+		test.skip(testInfo.project.name !== "mobile", "phone layout only")
+		await page.goto("/about")
+		await page.getByRole("button", { name: "Open menu" }).click()
+		const sound = page.getByRole("switch", { name: "Background music" })
+		await expect(sound).toHaveAttribute("aria-checked", "true")
+		await sound.click()
+		await expect(sound).toHaveAttribute("aria-checked", "false")
+		await page.getByRole("searchbox", { name: "Search the collection" }).fill("gown")
+		await page.keyboard.press("Enter")
+		await expect(page).toHaveURL(/\/shop\?q=gown/)
+		await expect(page.getByRole("button", { name: "Close menu" })).toBeHidden()
+	})
+
+	test("shop filters: in-stock switch and chips update the URL", async ({ page }, testInfo) => {
+		await page.goto("/shop")
+		if (testInfo.project.name === "mobile") await page.getByRole("button", { name: /filter/i }).click()
+		await page.getByRole("switch", { name: "In stock only" }).first().click()
+		await expect(page).toHaveURL(/stock=1/)
+		if (testInfo.project.name === "mobile") await page.getByRole("button", { name: /^show/i }).click()
+		const chip = page.getByRole("button", { name: "Remove filter: In stock" })
+		await expect(chip).toBeVisible()
+		await chip.click()
+		await expect(page).not.toHaveURL(/stock=1/)
 	})
 
 	test("unknown product shows the styled 404", async ({ page }) => {

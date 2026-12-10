@@ -1,11 +1,12 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { Suspense, useEffect, useState } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { Menu, Search, User } from "lucide-react"
+import { Menu, Search, ShoppingBag, User } from "lucide-react"
+import { MobileMenu } from "@/components/store/MobileMenu"
+import { SoundToggle } from "@/components/store/SoundToggle"
 import { Lockup } from "@/components/brand/Lockup"
-import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet"
 import { useAuth } from "@/hooks/useAuth"
 import { useHydrated } from "@/hooks/useHydrated"
 import { selectBagCount, useCartStore } from "@/hooks/useZustand"
@@ -50,7 +51,16 @@ export const SiteHeader = () => {
 			</a>
 			<div className="page-x grid h-16 grid-cols-[1fr_auto_1fr] items-center">
 				<nav aria-label="Main" className="flex items-center gap-7">
-					<MobileMenu />
+					{/* MobileMenu reads the URL; the fallback is the same button, inert until it loads. */}
+					<Suspense
+						fallback={
+							<span className="-ml-2 grid size-10 place-items-center md:hidden" aria-hidden>
+								<Menu className="size-5" strokeWidth={1.5} />
+							</span>
+						}
+					>
+						<MobileMenu />
+					</Suspense>
 					<ul className="hidden items-center gap-7 md:flex">
 						{NAV_LINKS.map((link) => (
 							<li key={link.label}>
@@ -65,9 +75,11 @@ export const SiteHeader = () => {
 					</ul>
 				</nav>
 
-				<Lockup className="text-[15px] md:text-[17px]" />
+				{/* Phones: the wordmark alone keeps the bar uncluttered; the mark joins from sm up. */}
+				<Lockup className="text-[15px] md:text-[17px] [&>svg:first-child]:hidden sm:[&>svg:first-child]:block" />
 
 				<div className="flex items-center justify-end gap-1 md:gap-3">
+					<SoundToggle />
 					<Link href="/shop?focus=search" aria-label="Search" className="grid size-9 place-items-center">
 						<Search className="size-4" strokeWidth={1.5} />
 					</Link>
@@ -81,49 +93,21 @@ export const SiteHeader = () => {
 					<button
 						type="button"
 						onClick={() => openBag(true)}
-						className="h-9 px-1 font-mono text-[11px] uppercase tracking-[0.08em]"
+						className="relative grid h-9 min-w-9 place-items-center px-1 font-mono text-[11px] uppercase tracking-[0.08em]"
 						aria-label={`Open bag, ${hydrated ? count : 0} items`}
 					>
-						Bag ({hydrated ? count : 0})
+						<span className="hidden whitespace-nowrap sm:inline">Bag ({hydrated ? count : 0})</span>
+						<span className="sm:hidden" aria-hidden>
+							<ShoppingBag className="size-[18px]" strokeWidth={1.5} />
+							{hydrated && count > 0 ? (
+								<span className="absolute top-0.5 right-0 grid size-4 place-items-center bg-primary text-[9px] text-primary-foreground">
+									{count}
+								</span>
+							) : null}
+						</span>
 					</button>
 				</div>
 			</div>
 		</header>
-	)
-}
-
-const MobileMenu = () => {
-	const [open, setOpen] = useState(false)
-	const { isAuthenticated } = useAuth()
-	return (
-		<Sheet open={open} onOpenChange={setOpen}>
-			<SheetTrigger asChild>
-				<button type="button" aria-label="Open menu" className="-ml-2 grid size-9 place-items-center md:hidden">
-					<Menu className="size-5" strokeWidth={1.5} />
-				</button>
-			</SheetTrigger>
-			<SheetContent side="left" className="surface-ink w-full gap-0 border-0 p-0 sm:max-w-sm">
-				<SheetTitle className="sr-only">Menu</SheetTitle>
-				<SheetDescription className="sr-only">Site navigation</SheetDescription>
-				<nav aria-label="Mobile" className="flex flex-1 flex-col justify-between p-6 pt-20">
-					<ul className="space-y-2">
-						{NAV_LINKS.map((link) => (
-							<li key={link.label}>
-								<Link href={link.href} onClick={() => setOpen(false)} className="display block text-6xl">
-									{link.label}
-								</Link>
-							</li>
-						))}
-					</ul>
-					<Link
-						href={isAuthenticated ? "/dashboard" : "/auth/login"}
-						onClick={() => setOpen(false)}
-						className="label text-foreground"
-					>
-						{isAuthenticated ? "Your account" : "Sign in"}
-					</Link>
-				</nav>
-			</SheetContent>
-		</Sheet>
 	)
 }

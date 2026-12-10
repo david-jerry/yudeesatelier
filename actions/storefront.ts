@@ -1,7 +1,7 @@
 "use server"
 
 import { sanitizeRichText } from "@/lib/sanitize"
-import { and, asc, count, desc, eq, exists, ilike, max, ne, sql, type SQL } from "drizzle-orm"
+import { and, asc, count, desc, eq, exists, gt, ilike, max, ne, sql, type SQL } from "drizzle-orm"
 import { z } from "zod"
 import db from "@/db"
 import { product, productImage, productSizeVariant, tag } from "@/db/models/product"
@@ -100,7 +100,9 @@ export async function getShopProducts(query: ShopQuery): Promise<APIResponse<Pag
                 const filters: SQL[] = []
                 if (q.tag) filters.push(eq(product.tagId, q.tag))
                 if (q.search) filters.push(ilike(product.name, `%${q.search.replace(/[%_]/g, "\\$&")}%`))
+                if (q.minPrice) filters.push(sql`${priceFromSql} >= ${toNairaString(q.minPrice)}::numeric`)
                 if (q.maxPrice) filters.push(sql`${priceFromSql} <= ${toNairaString(q.maxPrice)}::numeric`)
+                if (q.inStock) filters.push(gt(product.stock, 0))
                 if (q.size) {
                     filters.push(
                         exists(

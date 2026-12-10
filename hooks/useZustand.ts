@@ -93,20 +93,23 @@ export const selectBagSubtotal = (state: BagState): Kobo =>
 
 /* ─── Background music ─────────────────────────────────────────────────────── */
 type MusicState = {
-	enabled: boolean // the visitor chose sound on
-	dismissed: boolean // the visitor closed the control down to a dot
+	/** On by default (client request); the visitor turns it off from the header or menu. */
+	enabled: boolean
 	setEnabled: (enabled: boolean) => void
-	setDismissed: (dismissed: boolean) => void
 }
 
 export const useMusicStore = create<MusicState>()(
 	persist(
 		(set) => ({
-			enabled: false,
-			dismissed: false,
+			enabled: true,
 			setEnabled: (enabled) => set({ enabled }),
-			setDismissed: (dismissed) => set({ dismissed }),
 		}),
-		{ name: "ya-sound" },
+		{
+			name: "ya-sound",
+			// v0 defaulted to off and saved "off" whenever autoplay was blocked; start everyone
+			// on the new default once, then respect their choice.
+			version: 1,
+			migrate: () => ({ enabled: true }) as MusicState,
+		},
 	),
 )
