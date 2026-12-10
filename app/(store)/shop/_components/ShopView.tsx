@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useState } from "react"
 import { SlidersHorizontal, Search } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet"
@@ -20,16 +20,8 @@ export const ShopView = () => {
 	const products = query.data?.pages.flatMap((page) => page.records) ?? []
 	const activeTag = facets?.tags.find((tag) => tag.slug === filters.tag)
 	const activeCount = countActiveFilters(filters)
-	// Clearing the search from a chip or "clear all" remounts the box so its text resets.
-	const [searchKey, setSearchKey] = useState(0)
-	const removeFilter = (updates: Record<string, undefined>) => {
-		if ("q" in updates) setSearchKey((key) => key + 1)
-		setParams(updates)
-	}
-	const clearAll = () => {
-		setSearchKey((key) => key + 1)
-		clear()
-	}
+	const removeFilter = (updates: Record<string, undefined>) => setParams(updates)
+	const clearAll = clear
 
 	return (
 		<div className="page-x pt-28 pb-24 lg:pt-36">
@@ -39,7 +31,7 @@ export const ShopView = () => {
 					<h1 className="display mt-3 text-[clamp(56px,9vw,144px)]">{activeTag?.name ?? "Shop"}</h1>
 				</div>
 				<div className="flex items-center gap-3">
-					<SearchBox key={searchKey} initial={filters.search ?? ""} autoFocus={autoFocusSearch} onSearch={(q) => setParams({ q })} />
+					<SearchBox current={filters.search ?? ""} autoFocus={autoFocusSearch} onSearch={(q) => setParams({ q })} />
 					<Sheet>
 						<SheetTrigger asChild>
 							<Button variant="outline" className="h-10 gap-2 font-mono text-[11px] uppercase tracking-[0.08em] lg:hidden">
@@ -112,26 +104,34 @@ export const ShopView = () => {
 	)
 }
 
+/**
+ * The search text follows the URL: a chip or "clear all" changes the URL and the box
+ * takes the new value. Typing pushes to the URL only when the text differs from it, so
+ * a stale debounce (or React's dev double-effect) can never put an old search back.
+ */
 const SearchBox = ({
-	initial,
+	current,
 	autoFocus,
 	onSearch,
 }: {
-	initial: string
+	current: string
 	autoFocus: boolean
 	onSearch: (q: string) => void
 }) => {
-	const [value, setValue] = useState(initial)
+	const [value, setValue] = useState(current)
+	const [synced, setSynced] = useState(current)
+	if (current !== synced) {
+		setSynced(current)
+		setValue(current)
+	}
 	const debounced = useDebounce(value, 350)
-	const first = useRef(true)
 
 	useEffect(() => {
-		if (first.current) {
-			first.current = false
-			return
-		}
-		onSearch(debounced.trim())
-		// eslint-disable-next-line react-hooks/exhaustive-deps -- run only when the debounced text changes
+		const q = debounced.trim()
+		// Only the text the user is looking at may reach the URL.
+		if (q === current || q !== value.trim()) return
+		onSearch(q)
+		// eslint-disable-next-line react-hooks/exhaustive-deps -- run only when the debounced text settles
 	}, [debounced])
 
 	return (

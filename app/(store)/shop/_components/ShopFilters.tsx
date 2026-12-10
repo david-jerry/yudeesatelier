@@ -1,5 +1,6 @@
 "use client"
 
+import { useId } from "react"
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
@@ -30,15 +31,17 @@ export const ShopFilters = () => {
 	const { filters, setParams } = useShopParams()
 	const { data: facets } = useShopFacets()
 	const active = countActiveFilters(filters)
+	// The panel renders twice (desktop column + phone sheet), so ids must be unique.
+	const stockId = useId()
 
 	return (
 		<div className="space-y-6">
 			<div className="flex items-center justify-between border-b border-border pb-5">
-				<Label htmlFor="in-stock" className="text-sm font-normal">
+				<Label htmlFor={stockId} className="text-sm font-normal">
 					In stock only
 				</Label>
 				<Switch
-					id="in-stock"
+					id={stockId}
 					checked={filters.inStock}
 					onCheckedChange={(checked) => setParams({ stock: checked ? 1 : undefined })}
 				/>

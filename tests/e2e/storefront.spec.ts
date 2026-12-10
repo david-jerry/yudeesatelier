@@ -82,10 +82,13 @@ test.describe("storefront", () => {
 
 	test("shop filters: in-stock switch and chips update the URL", async ({ page }, testInfo) => {
 		await page.goto("/shop")
-		if (testInfo.project.name === "mobile") await page.getByRole("button", { name: /filter/i }).click()
-		await page.getByRole("switch", { name: "In stock only" }).first().click()
+		const phone = testInfo.project.name === "mobile"
+		if (phone) await page.getByRole("button", { name: /filter/i }).click()
+		// On phones the filters live in the open sheet; the desktop sidebar copy is hidden.
+		const panel = phone ? page.getByRole("dialog") : page.getByRole("complementary", { name: "Filters" })
+		await panel.getByRole("switch", { name: "In stock only" }).click()
 		await expect(page).toHaveURL(/stock=1/)
-		if (testInfo.project.name === "mobile") await page.getByRole("button", { name: /^show/i }).click()
+		if (phone) await page.getByRole("button", { name: /^show/i }).click()
 		const chip = page.getByRole("button", { name: "Remove filter: In stock" })
 		await expect(chip).toBeVisible()
 		await chip.click()
