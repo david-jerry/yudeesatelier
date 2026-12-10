@@ -10,6 +10,7 @@ import { bulkRequest, type BulkRequest, type FullBulkRequest } from "@/db/models
 import { user } from "@/db/models/user"
 import { cacheManager } from "@/lib/redis"
 import { requireStaff, requireUser, toErrorResponse } from "@/lib/session"
+import { recordIdSchema } from "@/lib/validation/dashboard"
 import type { APIResponse, PaginatedAPIResponse } from "@/types/api"
 
 const STATUSES = ["pending", "processing", "completed", "failed", "cancelled"] as const
@@ -62,6 +63,9 @@ export async function createBulkRequest(values: { items: { productSizeId: string
     }
 }
 
+/** Customer, plus the size and its product (for basePrice), loaded in one query. */
+const REQUEST_RELATIONS = { user: true, productSize: { with: { product: true } } } as const
+
 const listSchema = z.object({
     limit: z.number().int().min(1).max(50).default(10),
     cursor: z.iso.datetime().optional(),
@@ -101,7 +105,7 @@ export async function getBulkRequests(params: z.input<typeof listSchema>): Promi
                 }
                 const rows = (await db.query.bulkRequest.findMany({
                     where: filters.length > 0 ? and(...filters) : undefined,
-                    with: { user: true, productSize: { with: { product: true } } },
+                    with: REQUEST_RELATIONS,
                     orderBy: [desc(bulkRequest.createdAt)],
                     limit: limit + 1,
                 })) as FullBulkRequest[]
@@ -123,6 +127,22 @@ export async function getBulkRequests(params: z.input<typeof listSchema>): Promi
         return { success: true, message: "Requests loaded", data, timestamp: new Date() }
     } catch (error) {
         return toErrorResponse(error, { message: "Couldn't load requests", code: "FETCH_ERROR" })
+    }
+}
+
+/** Staff: one bulk request with its customer, size and product. Always read fresh. */
+export async function getBulkRequest(id: string): Promise<APIResponse<FullBulkRequest>> {
+    try {
+        await requireStaff()
+        const requestId = recordIdSchema.parse(id)
+        const row = (await db.query.bulkRequest.findFirst({
+            where: eq(bulkRequest.id, requestId),
+            with: REQUEST_RELATIONS,
+        })) as FullBulkRequest | undefined
+        if (!row) return { success: false, message: "That request doesn't exist", error_code: "NOT_FOUND", timestamp: new Date() }
+        return { success: true, message: "Request loaded", data: row, timestamp: new Date() }
+    } catch (error) {
+        return toErrorResponse(error, { message: "Couldn't load the request", code: "FETCH_ERROR" })
     }
 }
 

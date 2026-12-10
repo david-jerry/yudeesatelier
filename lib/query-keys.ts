@@ -17,6 +17,7 @@ export const queryKeys = {
 		all: ["orders"] as const,
 		list: (scope: "admin" | "user", filters: Record<string, unknown>) =>
 			["orders", scope, filters] as const,
+		detail: (orderId: string) => ["orders", "detail", orderId] as const,
 	},
 	wishlist: { all: ["wishlist"] as const },
 	reviews: { all: ["reviews"] as const },
@@ -38,14 +39,17 @@ export const queryKeys = {
 		users: {
 			all: ["admin_users"] as const,
 			list: (search: string) => ["admin_users", search] as const,
+			detail: (id: string) => ["admin_users", "detail", id] as const,
 		},
 		reviews: {
 			all: ["admin_reviews"] as const,
 			list: (search: string) => ["admin_reviews", search] as const,
+			detail: (id: string) => ["admin_reviews", "detail", id] as const,
 		},
 		requests: {
 			all: ["admin_bulk_requests"] as const,
 			list: (search: string) => ["admin_bulk_requests", search] as const,
+			detail: (id: string) => ["admin_bulk_requests", "detail", id] as const,
 		},
 	},
 } as const

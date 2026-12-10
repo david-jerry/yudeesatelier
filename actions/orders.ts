@@ -4,11 +4,12 @@ import { and, desc, eq, ilike, inArray, lt, or } from "drizzle-orm"
 import { revalidatePath } from "next/cache"
 import { z } from "zod"
 import db from "@/db"
-import { order, type FullOrder } from "@/db/models/order"
+import { order, type FullOrder, type OrderDetail } from "@/db/models/order"
 import { user } from "@/db/models/user"
 import { invalidateOrderCaches, releasePendingOrders } from "@/db/services/checkout"
 import { cacheManager } from "@/lib/redis"
 import { requireStaff, requireUser, toErrorResponse } from "@/lib/session"
+import { orderNumberSchema } from "@/lib/validation/dashboard"
 import type { APIResponse, PaginatedAPIResponse } from "@/types/api"
 
 const listSchema = z.object({
@@ -22,6 +23,17 @@ const ORDER_RELATIONS = {
     user: true,
     items: true,
     delivery: true,
+} as const
+
+/** The list relations plus each line's product name and size, in the same query. */
+const ORDER_DETAIL_RELATIONS = {
+    ...ORDER_RELATIONS,
+    items: {
+        with: {
+            product: { columns: { name: true, slug: true } },
+            sizeVariant: { columns: { size: true } },
+        },
+    },
 } as const
 
 const paginate = (rows: FullOrder[], limit: number, cursor?: string) => {
@@ -154,5 +166,25 @@ export async function getUserOrders(params: { limit?: number; cursor?: string })
         return { success: true, message: "Orders retrieved", data, timestamp: new Date() }
     } catch (error) {
         return toErrorResponse(error, { message: "Couldn't load your orders", code: "FETCH_ERROR" })
+    }
+}
+
+/**
+ * One order with its delivery, customer and lines. Shoppers may read only their own
+ * orders; staff may read any. Someone else's order reads as "not found".
+ */
+export async function getOrder(orderId: string): Promise<APIResponse<OrderDetail>> {
+    try {
+        const me = await requireUser()
+        const id = orderNumberSchema.parse(orderId)
+        const isStaff = Boolean(me.isAdmin || me.isStaff)
+        const row = (await db.query.order.findFirst({
+            where: isStaff ? eq(order.orderId, id) : and(eq(order.orderId, id), eq(order.userId, me.id)),
+            with: ORDER_DETAIL_RELATIONS,
+        })) as OrderDetail | undefined
+        if (!row) return { success: false, message: "That order doesn't exist", error_code: "NOT_FOUND", timestamp: new Date() }
+        return { success: true, message: "Order loaded", data: row, timestamp: new Date() }
+    } catch (error) {
+        return toErrorResponse(error, { message: "Couldn't load the order", code: "FETCH_ERROR" })
     }
 }

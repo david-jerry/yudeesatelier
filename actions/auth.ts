@@ -11,6 +11,7 @@ import { cacheManager } from "@/lib/redis";
 import { User } from "@/db/models/user";
 import { session as sessionTable } from "@/db/models/session";
 import { requireAdmin, requireStaff, toErrorResponse } from "@/lib/session";
+import { recordIdSchema } from "@/lib/validation/dashboard";
 
 /** What the staff user registry shows: no password hashes, no OAuth tokens. */
 export type AdminUserRow = User & {
@@ -243,11 +244,7 @@ export async function getUsers({
                 const results = await db.query.user.findMany({
                     where: filters.length > 0 ? and(...filters) : undefined,
                     // Only what the registry renders; counts come from id-only relations.
-                    with: {
-                        sessions: { columns: { id: true, token: true, userAgent: true, ipAddress: true, expiresAt: true } },
-                        orders: { columns: { id: true } },
-                        wishlists: { columns: { id: true } },
-                    },
+                    with: ADMIN_USER_RELATIONS,
                     limit: limit + 1,
                     orderBy: [desc(user.createdAt)],
                 });
@@ -291,6 +288,29 @@ export async function getUsers({
             error_code: "SYNC_ERROR",
             data: undefined
         };
+    }
+}
+
+/** Relations the user registry shows; counts come from id-only relations. */
+const ADMIN_USER_RELATIONS = {
+    sessions: { columns: { id: true, token: true, userAgent: true, ipAddress: true, expiresAt: true } },
+    orders: { columns: { id: true } },
+    wishlists: { columns: { id: true } },
+} as const;
+
+/** Admin: one user, in the same shape as a registry row. Always read fresh. */
+export async function getUser(id: string): Promise<APIResponse<AdminUserRow>> {
+    try {
+        await requireAdmin();
+        const userId = recordIdSchema.parse(id);
+        const row = await db.query.user.findFirst({
+            where: eq(user.id, userId),
+            with: ADMIN_USER_RELATIONS,
+        });
+        if (!row) return { success: false, message: "That user doesn't exist", error_code: "NOT_FOUND", timestamp: new Date() };
+        return { success: true, message: "User loaded", data: row as AdminUserRow, timestamp: new Date() };
+    } catch (error) {
+        return toErrorResponse(error, { message: "Couldn't load the user", code: "FETCH_USER_ERROR" });
     }
 }
 

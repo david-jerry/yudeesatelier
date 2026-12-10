@@ -14,7 +14,9 @@ import { OrderItemCard } from "./OrderCard"
 const STATUS_FILTERS = ["all", "pending", "paid", "processing", "shipped", "delivered", "cancelled", "failed"]
 
 export default function OrderListPage() {
-	const { isAdmin } = useAuth()
+	// Staff and admins see every order; shoppers see their own.
+	const { isAdmin: isAdminUser, isStaff } = useAuth()
+	const isAdmin = isAdminUser || isStaff
 	const [searchTerm, setSearchTerm] = useState<string | undefined>(undefined)
 	const [activeStatus, setActiveStatus] = useState("all")
 	const { data, fetchNextPage, hasNextPage, isFetchingNextPage, status } = useOrders({
@@ -90,7 +92,7 @@ export default function OrderListPage() {
 				<>
 					<ListRows>
 						{allOrders.map((order) => (
-							<OrderItemCard key={order.orderId} order={order} isAdmin={isAdmin} />
+							<OrderItemCard key={order.orderId} order={order} />
 						))}
 					</ListRows>
 					{hasNextPage && (

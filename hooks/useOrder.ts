@@ -1,6 +1,7 @@
 // hooks/useOrders.ts
 import { useInfiniteQuery } from "@tanstack/react-query"
-import { getUserOrders, getOrders } from "@/actions/orders" // Assume getAdminOrders exists
+import { getUserOrders, getOrders } from "@/actions/orders"
+import { queryKeys } from "@/lib/query-keys"
 
 interface UseOrdersOptions {
     isAdmin?: boolean
@@ -11,8 +12,8 @@ interface UseOrdersOptions {
 
 export function useOrders({ search, status, isAdmin = false, limit = 10, }: UseOrdersOptions = {}) {
     return useInfiniteQuery({
-        // The queryKey must include the role and limit to avoid cache collisions
-        queryKey: ["orders", isAdmin ? "admin" : "user", limit, search, status],
+        // The key includes the role and filters to avoid cache collisions.
+        queryKey: queryKeys.orders.list(isAdmin ? "admin" : "user", { limit, search, status }),
 
         queryFn: async ({ pageParam }) => {
             const cursor = pageParam as string | undefined

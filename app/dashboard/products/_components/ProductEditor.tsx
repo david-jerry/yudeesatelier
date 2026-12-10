@@ -1,12 +1,10 @@
 "use client"
 
 import * as React from "react"
-import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { ArrowLeft } from "lucide-react"
 import { toast } from "sonner"
 
 import { fullProductInsertSchema, type FullProduct, type FullProductInsertValues } from "@/db/models/product"
@@ -14,6 +12,7 @@ import { createFullProduct, getTagsAction, updateFullProduct } from "@/actions/p
 import { useImageUpload } from "@/hooks/useImageUpload"
 import { ActionError, unwrap } from "@/lib/unwrap"
 import { queryKeys } from "@/lib/query-keys"
+import { DetailHeader } from "@/components/dashboard/DetailHeader"
 import { ProductForm } from "./ProductForm"
 
 const NEW_PRODUCT: FullProductInsertValues = {
@@ -101,16 +100,11 @@ export function ProductEditor({ product }: ProductEditorProps) {
 
 	return (
 		<div className="mx-auto max-w-3xl space-y-10">
-			<header className="space-y-4 border-b border-border pb-8">
-				<Link
-					href="/dashboard/products"
-					className="label inline-flex items-center gap-2 hover:text-foreground"
-				>
-					<ArrowLeft className="size-3.5" strokeWidth={1.5} aria-hidden />
-					Products
-				</Link>
-				<h1 className="display text-5xl md:text-6xl">{product ? product.name : "New product"}</h1>
-			</header>
+			<DetailHeader
+				backHref="/dashboard/products"
+				backLabel="Products"
+				title={product ? product.name : "New product"}
+			/>
 
 			<ProductForm
 				form={form}

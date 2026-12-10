@@ -177,3 +177,9 @@ export type FullOrder = Order & {
     items: OrderItem[];
     delivery: OrderDelivery;
 };
+/** One order line with the product name and size, for the order detail page. */
+export type OrderDetailItem = OrderItem & {
+    product: { name: string; slug: string } | null;
+    sizeVariant: { size: string } | null;
+};
+export type OrderDetail = Omit<FullOrder, "items"> & { items: OrderDetailItem[] };

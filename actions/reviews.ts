@@ -8,6 +8,7 @@ import { review, type FullReview } from "@/db/models/reviews"
 import { user } from "@/db/models/user"
 import { cacheManager } from "@/lib/redis"
 import { requireAdmin, requireStaff, requireUser, toErrorResponse } from "@/lib/session"
+import { recordIdSchema } from "@/lib/validation/dashboard"
 import type { APIResponse, PaginatedAPIResponse } from "@/types/api"
 
 const submitSchema = z.object({
@@ -85,6 +86,19 @@ export async function getReviews(params: z.input<typeof listSchema>): Promise<Pa
 }
 
 const idSchema = z.string().min(1).max(64)
+
+/** Staff: one review with its author. Always read fresh. */
+export async function getReview(reviewId: string): Promise<APIResponse<FullReview>> {
+    try {
+        await requireStaff()
+        const id = recordIdSchema.parse(reviewId)
+        const row = (await db.query.review.findFirst({ where: eq(review.id, id), with: { user: true } })) as FullReview | undefined
+        if (!row) return { success: false, message: "That review doesn't exist", error_code: "NOT_FOUND", timestamp: new Date() }
+        return { success: true, message: "Review loaded", data: row, timestamp: new Date() }
+    } catch (error) {
+        return toErrorResponse(error, { message: "Couldn't load the review", code: "FETCH_ERROR" })
+    }
+}
 
 /** Staff: delete a review. */
 export async function deleteReview(reviewId: string): Promise<APIResponse<null>> {
