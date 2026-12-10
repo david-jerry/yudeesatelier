@@ -98,7 +98,9 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
 					</SidebarMenuItem>
 				</SidebarMenu>
 				<div className="mt-4 px-2">
-					<SearchForm />
+					<React.Suspense>
+						<SearchForm />
+					</React.Suspense>
 				</div>
 			</SidebarHeader>
 
