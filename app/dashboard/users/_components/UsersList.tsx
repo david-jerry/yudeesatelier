@@ -157,7 +157,7 @@ export function UsersList() {
 								onClick={() =>
 									toggleStaffStatus(
 										selectedUser.id,
-										!selectedUser.isStaff,
+										Boolean(selectedUser.isStaff),
 									)
 								}
 							>
@@ -169,7 +169,7 @@ export function UsersList() {
 								onClick={() =>
 									toggleBanStatus(
 										selectedUser.id,
-										!selectedUser.isBanned,
+										Boolean(selectedUser.isBanned),
 									)
 								}
 							>

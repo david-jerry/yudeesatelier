@@ -61,10 +61,10 @@ export default function ProfilePageComponent() {
 		}
 	}
 
-	const handleRevoke = async (id: string) => {
+	const handleRevoke = async (token: string) => {
 		try {
-			await revokeSession(id)
-			setSessions((prev) => prev.filter((s) => s.id !== id))
+			await revokeSession(token)
+			setSessions((prev) => prev.filter((s) => s.token !== token))
 			toast.success("Device signed out")
 		} catch (error) {
 			toast.error("Couldn't sign that device out")
@@ -192,7 +192,7 @@ export default function ProfilePageComponent() {
 												<Button
 													variant="ghost"
 													size="sm"
-													onClick={() => handleRevoke(sess.id)}
+													onClick={() => handleRevoke(sess.token)}
 													className="h-9 shrink-0 rounded-none font-mono text-[10px] uppercase tracking-[0.08em] text-destructive hover:bg-destructive/10 hover:text-destructive"
 												>
 													<LogOut className="size-3.5" strokeWidth={1.5} />

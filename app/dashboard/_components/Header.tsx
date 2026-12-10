@@ -5,7 +5,6 @@ import { usePathname } from "next/navigation"
 import { ArrowLeft } from "lucide-react"
 import { SidebarTrigger } from "@/components/ui/sidebar"
 import { Mark } from "@/components/brand/Mark"
-import { ModeToggle } from "@/components/common/Mode"
 
 const SECTION_NAMES: Record<string, string> = {
 	"": "Overview",
@@ -52,7 +51,6 @@ export default function DashboardHeader() {
 				<span className="hidden sm:inline">Back to shop</span>
 				<span className="sm:hidden">Shop</span>
 			</Link>
-			<ModeToggle />
 		</header>
 	)
 }
