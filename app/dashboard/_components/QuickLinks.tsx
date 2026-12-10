@@ -2,6 +2,7 @@ import Link from "next/link"
 import { ArrowUpRight } from "lucide-react"
 import type { DashboardLink } from "@/components/dashboard/links"
 import { SectionHeading } from "@/components/dashboard/SectionHeading"
+import { cn } from "@/lib/utils"
 
 type QuickLinksProps = { title: string; links: DashboardLink[] }
 
@@ -9,7 +10,13 @@ type QuickLinksProps = { title: string; links: DashboardLink[] }
 export const QuickLinks = ({ title, links }: QuickLinksProps) => (
 	<section className="space-y-6">
 		<SectionHeading title={title} />
-		<ul className="grid grid-cols-1 gap-px border border-border bg-border sm:grid-cols-2 lg:grid-cols-4">
+		<ul
+			className={cn(
+				"grid grid-cols-1 gap-px border border-border bg-border",
+				// Match the column count to the tiles so no empty cell shows through the hairline grid.
+				links.length % 3 === 0 ? "sm:grid-cols-3" : "sm:grid-cols-2 lg:grid-cols-4",
+			)}
+		>
 			{links.map((link, i) => (
 				<li key={link.url} className="bg-background">
 					<Link
