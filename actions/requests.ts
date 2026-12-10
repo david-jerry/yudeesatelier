@@ -1,281 +1,160 @@
 "use server"
 
-import db from "@/db"
-import { bulkRequest, FullBulkRequest, type BulkRequestStatusEnum } from "@/db/models/request"
-import { productSizeVariant, product } from "@/db/models/product"
-import { user } from "@/db/models/user"
-import { CLogger } from "@/lib/logger"
-import { cacheManager } from "@/lib/redis"
-import { APIResponse, PaginatedAPIResponse } from "@/types/api"
-import { desc, eq, and, lt, or, ilike } from "drizzle-orm"
+import { and, desc, eq, ilike, inArray, lt, or } from "drizzle-orm"
+import { customAlphabet } from "nanoid"
 import { revalidatePath } from "next/cache"
-import { auth } from "@/lib/auth"
-import { headers } from "next/headers"
-import { nanoid } from "nanoid"
+import { z } from "zod"
+import db from "@/db"
+import { product, productSizeVariant } from "@/db/models/product"
+import { bulkRequest, type BulkRequest, type FullBulkRequest } from "@/db/models/request"
+import { user } from "@/db/models/user"
+import { cacheManager } from "@/lib/redis"
+import { requireStaff, requireUser, toErrorResponse } from "@/lib/session"
+import type { APIResponse, PaginatedAPIResponse } from "@/types/api"
 
-interface BulkRequestItem {
-    productSizeId: string
-    quantity: string
-}
+const STATUSES = ["pending", "processing", "completed", "failed", "cancelled"] as const
+const requestCode = customAlphabet("23456789ABCDEFGHJKLMNPQRSTUVWXYZ", 8)
 
-/**
- * Submit multiple bulk requests (authenticated user + per-user lock)
- */
-export async function createBulkRequest(values: {
-    items: BulkRequestItem[]
-}): Promise<APIResponse<any>> {
-    const session = await auth.api.getSession({ headers: await headers() })
-    if (!session?.user) {
-        return {
-            success: false,
-            message: "Authentication required",
-            error_code: "UNAUTHORIZED",
-            timestamp: new Date(),
-        }
-    }
+const createSchema = z.object({
+    items: z
+        .array(
+            z.object({
+                productSizeId: z.string().min(1).max(64),
+                quantity: z.coerce.number<number>().int().min(1).max(10_000),
+            }),
+        )
+        .min(1, "Add at least one size")
+        .max(50),
+})
 
-    if (!values.items?.length) {
-        return {
-            success: false,
-            message: "No items provided",
-            error_code: "VALIDATION_ERROR",
-            timestamp: new Date(),
-        }
-    }
-
-    const lockResource = `bulk_request:create:user:${session.user.id}`
-
-    return await cacheManager.withLock(lockResource, async () => {
-        try {
-            const result = await db.transaction(async (tx) => {
-                const requestId = `REQ-${nanoid(8).toUpperCase()}`
-
-                const insertValues = values.items.map((item) => ({
-                    requestId,
-                    userId: session.user.id,
-                    productSizeId: item.productSizeId,
-                    quantity: item.quantity,
-                    status: "pending" as const,
-                }))
-
-                const newRequests = await tx
-                    .insert(bulkRequest)
-                    .values(insertValues)
-                    .returning()
-
-                return { requestId, newRequests }
-            })
-
-            CLogger.info(`Bulk request created: ${result.requestId} | ${values.items.length} items | User: ${session.user.id}`)
-
-            await purgeBulkRequestCaches(session.user.id)
-
-            return {
-                success: true,
-                message: "Bulk requests submitted successfully",
-                data: result.newRequests,
-                timestamp: new Date(),
-            }
-        } catch (err) {
-            CLogger.error("Bulk request creation failed", { error: err })
-            return {
-                success: false,
-                message: "Failed to submit bulk request",
-                error_code: "CREATE_ERROR",
-                timestamp: new Date(),
-            }
-        }
-    }, 12000, 5)
-}
-
-/**
- * Admin/Staff: Get all bulk requests with pagination + search
- */
-export async function getBulkRequests({
-    limit = 10,
-    cursor,
-    search,
-    status,
-}: {
-    limit?: number
-    cursor?: string
-    search?: string
-    status?: BulkRequestStatusEnum
-}): Promise<PaginatedAPIResponse<FullBulkRequest>> {
-    const session = await auth.api.getSession({ headers: await headers() })
-    if (!session?.user || (!session.user.isAdmin && !session.user.isStaff)) {
-        return {
-            success: false,
-            message: "Admin/Staff access required",
-            error_code: "UNAUTHORIZED",
-            timestamp: new Date(),
-        }
-    }
-
-    const limitVal = limit
-    const searchTerm = search?.trim().toLowerCase() ?? ""
-    const cacheKey = `admin:bulk_requests:status:${status || "all"}:c:${cursor || "head"}:limit:${limitVal}:q:${searchTerm || "none"}`
-
+/** Signed-in shopper: request bulk quantities of one or more sizes. */
+export async function createBulkRequest(values: { items: { productSizeId: string; quantity: string | number }[] }): Promise<APIResponse<BulkRequest[]>> {
     try {
-        const cached = await cacheManager.get<PaginatedAPIResponse<FullBulkRequest>>(cacheKey)
-        if (cached) {
-            return cached
+        const me = await requireUser()
+        const { items } = createSchema.parse(values)
+
+        // Every size must exist (one query).
+        const ids = [...new Set(items.map((i) => i.productSizeId))]
+        const found = await db.select({ id: productSizeVariant.id }).from(productSizeVariant).where(inArray(productSizeVariant.id, ids))
+        if (found.length !== ids.length) {
+            return { success: false, message: "One of those sizes is no longer available", error_code: "UNKNOWN_ITEM", timestamp: new Date() }
         }
 
-        const filters = []
-
-        if (cursor) {
-            const cursorDate = new Date(cursor)
-            if (!isNaN(cursorDate.getTime())) {
-                filters.push(lt(bulkRequest.createdAt, cursorDate))
-            }
-        }
-
-        if (status) {
-            filters.push(eq(bulkRequest.status, status))
-        }
-
-        if (searchTerm) {
-            filters.push(
-                or(
-                    ilike(product.name, `%${searchTerm}%`),
-                    ilike(user.name, `%${searchTerm}%`),
-                    ilike(user.email, `%${searchTerm}%`),
-                    ilike(bulkRequest.requestId, `%${searchTerm}%`)
-                )
+        // request_id is unique per row, so each line gets its own suffix under one batch code.
+        const batch = `REQ-${requestCode()}`
+        const created = await db
+            .insert(bulkRequest)
+            .values(
+                items.map((item, i) => ({
+                    requestId: items.length === 1 ? batch : `${batch}-${i + 1}`,
+                    userId: me.id,
+                    productSizeId: item.productSizeId,
+                    quantity: String(item.quantity),
+                    status: "pending" as const,
+                })),
             )
-        }
+            .returning()
 
-        const results = await db.query.bulkRequest.findMany({
-            where: filters.length > 0 ? and(...filters) : undefined,
-            with: {
-                user: true,
-                productSize: {
-                    with: {
-                        product: true
-                    },
-                },
-            },
-            orderBy: [desc(bulkRequest.createdAt)],
-            limit: limitVal + 1,
-        })
-
-        const hasMore = results.length > limitVal
-        const records = hasMore ? results.slice(0, limitVal) : results
-
-        let nextCursor: string | undefined = undefined
-        if (hasMore && records.length > 0) {
-            nextCursor = records[records.length - 1].createdAt.toISOString()
-        }
-
-        const paginatedResponse: PaginatedAPIResponse<FullBulkRequest> = {
-            success: true,
-            message: "Bulk requests fetched",
-            data: {
-                records,
-                pagination: {
-                    nextCursor,
-                    prevCursor: cursor,
-                    hasMore,
-                },
-            },
-            timestamp: new Date(),
-        }
-
-        const ttl = searchTerm ? 300 : 1800
-        await cacheManager.set(cacheKey, paginatedResponse, ttl, [
-            "bulk_requests_list",
-            "admin_dashboard",
-            "bulk_requests",
-        ])
-
-        return paginatedResponse
-    } catch (err) {
-        CLogger.error("Bulk requests fetch failed", { error: err })
-        return {
-            success: false,
-            message: "Fetch failed",
-            error_code: "FETCH_ERROR",
-            timestamp: new Date(),
-        }
+        await purgeBulkRequestCaches(me.id)
+        return { success: true, message: "Request sent. We'll be in touch shortly.", data: created, timestamp: new Date() }
+    } catch (error) {
+        return toErrorResponse(error, { message: "Couldn't send your request", code: "CREATE_ERROR" })
     }
 }
 
-/**
- * Admin/Staff: Update status of a bulk request (locked per request)
- */
-export async function updateBulkRequestStatus(
-    id: string,
-    status: BulkRequestStatusEnum,
-    errorMessage?: string
-): Promise<APIResponse<any>> {
-    const session = await auth.api.getSession({ headers: await headers() })
-    if (!session?.user || (!session.user.isAdmin && !session.user.isStaff)) {
-        return {
-            success: false,
-            message: "Admin/Staff required",
-            error_code: "UNAUTHORIZED",
-            timestamp: new Date(),
-        }
-    }
+const listSchema = z.object({
+    limit: z.number().int().min(1).max(50).default(10),
+    cursor: z.iso.datetime().optional(),
+    search: z.string().trim().max(80).optional(),
+    status: z.enum(STATUSES).optional(),
+})
 
-    const lockResource = `bulk_request:update:${id}`
-
-    return await cacheManager.withLock(lockResource, async () => {
-        try {
-            const [updated] = await db
-                .update(bulkRequest)
-                .set({
-                    status,
-                    errorMessage,
-                    updatedAt: new Date(),
-                })
-                .where(eq(bulkRequest.id, id))
-                .returning()
-
-            if (!updated) {
-                return {
-                    success: false,
-                    message: "Request not found",
-                    error_code: "NOT_FOUND",
-                    timestamp: new Date(),
+/** Staff: every bulk request, newest first, searchable. */
+export async function getBulkRequests(params: z.input<typeof listSchema>): Promise<PaginatedAPIResponse<FullBulkRequest>> {
+    try {
+        await requireStaff()
+        const { limit, cursor, search, status } = listSchema.parse(params)
+        const term = search?.toLowerCase() ?? ""
+        const data = await cacheManager.wrap(
+            `admin:bulk_requests:status:${status || "all"}:c:${cursor || "head"}:limit:${limit}:q:${term || "none"}`,
+            async () => {
+                const filters = []
+                if (cursor) filters.push(lt(bulkRequest.createdAt, new Date(cursor)))
+                if (status) filters.push(eq(bulkRequest.status, status))
+                if (term) {
+                    const users = db
+                        .select({ id: user.id })
+                        .from(user)
+                        .where(or(ilike(user.name, `%${term}%`), ilike(user.email, `%${term}%`)))
+                    const sizes = db
+                        .select({ id: productSizeVariant.id })
+                        .from(productSizeVariant)
+                        .innerJoin(product, eq(product.id, productSizeVariant.productId))
+                        .where(ilike(product.name, `%${term}%`))
+                    filters.push(
+                        or(
+                            ilike(bulkRequest.requestId, `%${term}%`),
+                            inArray(bulkRequest.userId, users),
+                            inArray(bulkRequest.productSizeId, sizes),
+                        ),
+                    )
                 }
-            }
-
-            await purgeBulkRequestCaches(updated.userId)
-
-            return {
-                success: true,
-                message: `Request updated to ${status}`,
-                data: updated,
-                timestamp: new Date(),
-            }
-        } catch (err) {
-            CLogger.error("Bulk request status update failed", { error: err })
-            return {
-                success: false,
-                message: "Update failed",
-                error_code: "UPDATE_ERROR",
-                timestamp: new Date(),
-            }
-        }
-    }, 10000, 5)
+                const rows = (await db.query.bulkRequest.findMany({
+                    where: filters.length > 0 ? and(...filters) : undefined,
+                    with: { user: true, productSize: { with: { product: true } } },
+                    orderBy: [desc(bulkRequest.createdAt)],
+                    limit: limit + 1,
+                })) as FullBulkRequest[]
+                const hasMore = rows.length > limit
+                const records = hasMore ? rows.slice(0, limit) : rows
+                const last = records[records.length - 1]
+                return {
+                    records,
+                    pagination: {
+                        nextCursor: hasMore && last ? new Date(last.createdAt).toISOString() : undefined,
+                        prevCursor: cursor,
+                        hasMore,
+                    },
+                }
+            },
+            term ? 300 : 1800,
+            ["bulk_requests_list", "admin_dashboard", "bulk_requests"],
+        )
+        return { success: true, message: "Requests loaded", data, timestamp: new Date() }
+    } catch (error) {
+        return toErrorResponse(error, { message: "Couldn't load requests", code: "FETCH_ERROR" })
+    }
 }
 
-/**
- * Centralized cache invalidation
- */
+const updateSchema = z.object({
+    id: z.string().min(1).max(64),
+    status: z.enum(STATUSES),
+    errorMessage: z.string().trim().max(500).optional(),
+})
+
+/** Staff: move a bulk request to a new status. */
+export async function updateBulkRequestStatus(id: string, status: string, errorMessage?: string): Promise<APIResponse<BulkRequest>> {
+    try {
+        await requireStaff()
+        const input = updateSchema.parse({ id, status, errorMessage })
+        const [updated] = await db
+            .update(bulkRequest)
+            .set({ status: input.status, errorMessage: input.errorMessage, updatedAt: new Date() })
+            .where(eq(bulkRequest.id, input.id))
+            .returning()
+        if (!updated) return { success: false, message: "Request not found", error_code: "NOT_FOUND", timestamp: new Date() }
+        await purgeBulkRequestCaches(updated.userId)
+        return { success: true, message: `Request marked ${input.status}`, data: updated, timestamp: new Date() }
+    } catch (error) {
+        return toErrorResponse(error, { message: "Couldn't update the request", code: "UPDATE_ERROR" })
+    }
+}
+
 async function purgeBulkRequestCaches(userId?: string) {
-    const tasks = [
+    await Promise.all([
         cacheManager.invalidateByTag("bulk_requests_list"),
         cacheManager.invalidateByTag("bulk_requests"),
-        cacheManager.invalidatePattern("admin:bulk_requests:*"),
-    ]
-
-    if (userId) {
-        tasks.push(cacheManager.invalidateByTag(`user_requests:${userId}`))
-    }
-
-    await Promise.all(tasks)
+        userId ? cacheManager.invalidateByTag(`user_requests:${userId}`) : Promise.resolve(),
+    ])
     revalidatePath("/dashboard/requests")
 }

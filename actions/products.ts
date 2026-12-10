@@ -1,718 +1,342 @@
 "use server"
 
-import db from "@/db"
-import { product, tag, type Tag, type FullProduct, productImage, productSizeVariant, type ProductImage, type ProductSizeVariant, productMeasurement, ProductUpdateValues, FullProductInsertValues, FullProductUpdateValues } from "@/db/models/product"
+import { and, desc, eq, ilike, inArray, lt, notInArray, or, sql } from "drizzle-orm"
+import { revalidatePath } from "next/cache"
+import { z } from "zod"
+import db, { type DbTransaction } from "@/db"
+import {
+    fullProductInsertSchema,
+    fullProductUpdateSchema,
+    product,
+    productImage,
+    productMeasurement,
+    productSizeVariant,
+    tag,
+    tagInsertSchema,
+    type FullProduct,
+    type FullProductInsertValues,
+    type FullProductUpdateValues,
+    type Product,
+    type Tag,
+    type TagInsertValues,
+} from "@/db/models/product"
+import { orderItem } from "@/db/models/order"
+import { inngest } from "@/inngest/client"
 import { CLogger } from "@/lib/logger"
 import { cacheManager } from "@/lib/redis"
-import { APIResponse, PaginatedAPIResponse, PaginatedData } from "@/types/api"
-import { desc, eq, and, or, ilike, lt, inArray, asc, lte, sql, exists } from "drizzle-orm"
-import { inngest } from "@/inngest/client";
-import { revalidatePath } from "next/cache";
-import {
-    productInsertSchema,
-    ProductInsertValues,
-    TagInsertValues,
-    tagInsertSchema
-} from "@/db/models/product";
-import { auth } from "@/lib/auth";
-import { headers } from "next/headers";
+import { requireStaff, toErrorResponse } from "@/lib/session"
+import type { APIResponse, PaginatedAPIResponse } from "@/types/api"
 
-/**
- * Data structure for the storefront response
- */
-interface StorefrontData {
-    products: PaginatedData<FullProduct>;
-    featured: FullProduct[];
-    tags: Tag[];
-}
+type UploadFile = { base64Data: string; fileName: string }
 
-const PRODUCT_CACHE_TTL = 3600; // 1 hour
+const uploadsSchema = z
+    .array(z.object({ base64Data: z.string().startsWith("data:image/").max(7_000_000), fileName: z.string().max(200) }))
+    .max(12)
 
+const listSchema = z.object({
+    cursor: z.iso.datetime().optional(),
+    limit: z.number().int().min(1).max(50).default(10),
+    search: z.string().trim().max(80).default(""),
+})
 
-interface StorefrontCursorParams {
-    limit?: number;
-    cursor?: string; // ISO String of createdAt
-    search?: string;
-    tagSlug?: string;
-    maxPrice?: number;
-}
-
-/**
- * Fetches the atelier collection. 
- * ONLY 'products' are paginated via cursor. 
- * 'featured' and 'tags' are treated as static storefront context.
- */
-export async function getStorefrontData({
-    limit = 12,
-    cursor,
-    maxPrice,
-    tagSlug,
-    search
-}: StorefrontCursorParams = {}): Promise<APIResponse<StorefrontData>> {
+/** Staff: searchable, cursor-paginated product list with every relation the editor needs. */
+export async function getProducts(params: z.input<typeof listSchema>): Promise<PaginatedAPIResponse<FullProduct>> {
     try {
-        const productCacheKey = `storefront:products:cursor:${cursor || 'initial'}:q:${search || 'none'}:tag:${tagSlug || 'none'}:maxPrice:${maxPrice || 'none'}`;
-        const contextCacheKey = `storefront:context:static`;
-
-        CLogger.info(`[Storefront] Syncing archive. Cursor: ${cursor || 'Head'}`);
-
-        // 1. Fetch Static Context (Tags & Featured)
-        const staticContext = await cacheManager.wrap(
-            contextCacheKey,
+        await requireStaff()
+        const { cursor, limit, search } = listSchema.parse(params)
+        const term = search.toLowerCase()
+        const data = await cacheManager.wrap(
+            `admin:products:list:${cursor ?? "head"}:limit:${limit}:q:${term || "none"}`,
             async () => {
-                const [allTags, featured] = await Promise.all([
-                    db.query.tag.findMany({ orderBy: [desc(tag.createdAt)] }),
-                    db.query.product.findMany({
-                        where: eq(product.featured, true),
-                        limit: 4,
-                        with: {
-                            tag: true, // This populates the 'tag' object via tagId
-                            images: true,
-                            sizeVariants: { with: { measurements: true } }
-                        }
-                    })
-                ]);
-                return { allTags, featured };
-            },
-            3600,
-            ["tags_list", "featured_products"]
-        );
-
-        // 2. Fetch Paginated Products
-        const productData = await cacheManager.wrap(
-            productCacheKey,
-            async () => {
-                const filters = [];
-
-                if (cursor) filters.push(lt(product.createdAt, new Date(cursor)));
-                if (search) filters.push(ilike(product.name, `%${search}%`));
-                if (tagSlug) filters.push(eq(product.tagId, tagSlug));
-                if (maxPrice) filters.push(lte(sql`CAST(${product.basePrice} AS NUMERIC)`, maxPrice));
-
-                const results = await db.query.product.findMany({
-                    where: and(...filters),
-                    with: {
-                        tag: true, // Populates Tag object
-                        images: true,
-                        sizeVariants: { with: { measurements: true } }
-                    },
-                    limit: limit + 1,
-                    orderBy: [desc(product.createdAt)],
-                }) as FullProduct[];
-
-                const hasNextPage = results.length > limit;
-                const items = hasNextPage ? results.slice(0, limit) : results;
-                const nextCursor = hasNextPage
-                    ? items[items.length - 1].createdAt.toISOString()
-                    : undefined;
-
-                return {
-                    records: items,
-                    pagination: { nextCursor, hasMore: hasNextPage }
-                };
-            },
-            3600,
-            ["products_list"]
-        );
-
-        return {
-            success: true,
-            message: "Atelier archive segment synchronized",
-            data: {
-                products: productData,
-                featured: staticContext.featured,
-                tags: staticContext.allTags,
-            },
-            timestamp: new Date(),
-        };
-    } catch (error) {
-        CLogger.error("[Storefront] Sync failed", { error });
-        return {
-            success: false,
-            message: "Archive locked",
-            timestamp: new Date(),
-            error_code: "SYNC_ERROR"
-        };
-    }
-}
-
-interface GetProductsParams {
-    cursor?: string;       // ISO string of createdAt (e.g. "2025-03-15T14:30:00.000Z")
-    limit?: number;
-    search?: string;
-}
-
-/**
- * Fetches a searchable, paginated list of products for the Admin Archive.
- */
-export async function getProducts({
-    cursor,
-    limit = 10,
-    search = "",
-}: GetProductsParams): Promise<PaginatedAPIResponse<FullProduct>> {
-
-    // 1. Authorization Guard
-    const session = await auth.api.getSession({ headers: await headers() });
-    if (!session?.user || (!session.user.isAdmin && !session.user.isStaff)) {
-        CLogger.error(`[Auth] Unauthorized attempt to fetch products list`);
-        return { success: false, message: "Unauthorized", timestamp: new Date() };
-    }
-
-
-    const sanitizedSearch = search.trim().toLowerCase();
-    const cacheKey = `admin:products:list:${cursor ?? "head"}:limit:${limit}:q:${sanitizedSearch || "none"}`;
-    const cacheTags = ["products_list", "admin_products", "admin_dashboard"];
-
-    try {
-        CLogger.info(`[Admin] Syncing archive. Search: "${sanitizedSearch || 'none'}"`);
-
-        // Use the .wrap pattern from your working storefront action
-        const productData = await cacheManager.wrap(
-            cacheKey,
-            async () => {
-                const filters = [];
-
-                // 1. Working Cursor Logic (Direct from working action)
-                if (cursor) {
-                    filters.push(lt(product.createdAt, new Date(cursor)));
-                }
-
-                // 2. Working Search Logic (Simplified & Robust)
-                if (sanitizedSearch) {
+                const filters = []
+                if (cursor) filters.push(lt(product.createdAt, new Date(cursor)))
+                if (term) {
                     filters.push(
                         or(
-                            ilike(product.name, `%${sanitizedSearch}%`),
-                            ilike(product.slug, `%${sanitizedSearch}%`),
-                            ilike(product.description, `%${sanitizedSearch}%`),
-                            // Price search requires a cast to text to avoid DB errors
-                            ilike(sql`CAST(${product.basePrice} AS TEXT)`, `%${sanitizedSearch}%`)
-                        )
-                    );
+                            ilike(product.name, `%${term}%`),
+                            ilike(product.slug, `%${term}%`),
+                            ilike(product.description, `%${term}%`),
+                        ),
+                    )
                 }
-
-                // 3. Database Query
-                const results = await db.query.product.findMany({
+                const rows = (await db.query.product.findMany({
                     where: filters.length > 0 ? and(...filters) : undefined,
-                    with: {
-                        tag: true,
-                        images: true,
-                        sizeVariants: { with: { measurements: true } }
-                    },
+                    with: { tag: true, images: true, sizeVariants: { with: { measurements: true } } },
                     limit: limit + 1,
                     orderBy: [desc(product.createdAt)],
-                }) as FullProduct[];
-
-                const hasNextPage = results.length > limit;
-                const items = hasNextPage ? results.slice(0, limit) : results;
-
-                const nextCursor = hasNextPage
-                    ? items[items.length - 1].createdAt.toISOString()
-                    : undefined;
-
+                })) as FullProduct[]
+                const hasMore = rows.length > limit
+                const records = hasMore ? rows.slice(0, limit) : rows
+                const last = records[records.length - 1]
                 return {
-                    records: items,
+                    records,
                     pagination: {
-                        nextCursor,
-                        hasMore: hasNextPage,
-                        prevCursor: cursor
-                    }
-                };
+                        nextCursor: hasMore && last ? new Date(last.createdAt).toISOString() : undefined,
+                        hasMore,
+                        prevCursor: cursor,
+                    },
+                }
             },
-            sanitizedSearch ? 300 : 1800, // TTL logic
-            cacheTags
-        );
-
-        // Return flattened data structure (Matches your APIResponse<T> where T is PaginatedData)
-        return {
-            success: true,
-            message: sanitizedSearch
-                ? `Archive segment synchronized for "${search}"`
-                : "Admin product archive synchronized",
-            data: productData,
-            timestamp: new Date(),
-        };
-
+            term ? 300 : 1800,
+            ["products_list", "admin_products", "admin_dashboard"],
+        )
+        return { success: true, message: "Products loaded", data, timestamp: new Date() }
     } catch (error) {
-        CLogger.error("[Admin Products] Sync failed", { error });
-        return {
-            success: false,
-            message: "Archive segment locked",
-            timestamp: new Date(),
-            error_code: "SYNC_ERROR",
-            data: undefined
-        };
+        return toErrorResponse(error, { message: "Couldn't load products", code: "SYNC_ERROR" })
     }
 }
 
 /**
- * Deletes a product with admin/staff authorization and robust 
- * distributed locking via the CacheManager withLock method.
+ * Staff: delete a product. Refused when the product appears in any order, because
+ * order history must survive (set its stock to 0 to stop selling it instead).
  */
 export async function deleteProduct(id: string): Promise<APIResponse<null>> {
     try {
-        // 1. Authorization Guard
-        const session = await auth.api.getSession({ headers: await headers() });
-        if (!session?.user || (!session.user.isAdmin && !session.user.isStaff)) {
-            CLogger.error(`[Auth] Unauthorized deletion attempt on piece: ${id}`);
-            return { success: false, message: "Unauthorized", timestamp: new Date() };
-        }
+        await requireStaff()
+        const productId = z.string().min(1).parse(id)
 
-        // 2. Use the CacheManager withLock wrapper for the critical section
-        // This handles acquisition, retries, and safe release automatically.
-        return await cacheManager.withLock(`product:delete:${id}`, async () => {
-            CLogger.info(`[Admin] Decommissioning piece: ${id} (Admin: ${session.user.id})`);
-
-            // Fetch for relational invalidation
-            const piece = await db.query.product.findFirst({
-                where: eq(product.id, id),
-                with: { tag: true }
-            });
-
-            if (!piece) {
-                return { success: false, message: "Piece not found", timestamp: new Date() };
-            }
-
-            // 3. Database Deletion
-            await db.delete(product).where(eq(product.id, id));
-
-            // 4. Cache Invalidation using your specific methods
-            await purgeProductCaches(id, piece.slug, piece.tag?.slug);
-
-            return {
-                success: true,
-                message: "Piece successfully removed from archive",
-                timestamp: new Date(),
-            };
-        }, 10000, 5); // 10s TTL, 5 retries
-
-    } catch (error) {
-        CLogger.error("[Admin] Delete Failure", { error });
-        return {
-            success: false,
-            message: error instanceof Error ? error.message : "Archive synchronization failed",
-            timestamp: new Date(),
-            error_code: "DELETE_FAILURE",
-        };
-    }
-}
-
-
-/**
- * Fetch a single product by slug with caching
- */
-export async function getProductBySlug(slug: string): Promise<APIResponse<any>> {
-    const cacheKey = `product_detail:${slug}`;
-
-    try {
-        const data = await cacheManager.wrap(
-            cacheKey,
-            async () => {
-                CLogger.info(`[DB_HIT] Fetching product detail: ${slug}`);
-                return await db.query.product.findFirst({
-                    where: eq(product.slug, slug),
-                    with: {
-                        images: true,
-                        sizeVariants: { with: { measurements: true } }
-                    }
-                });
-            },
-            PRODUCT_CACHE_TTL,
-            [`product:${slug}`]
-        );
-
-        if (!data) return { success: false, message: "Not found", timestamp: new Date() };
-
-        return { success: true, message: "Product found", data, timestamp: new Date() };
-    } catch (error) {
-        return { success: false, message: "Error fetching product", timestamp: new Date() };
-    }
-}
-
-
-export async function createTag(values: TagInsertValues): Promise<APIResponse<any>> {
-    const session = await auth.api.getSession({ headers: await headers() });
-    if (!session?.user || !session.user.isAdmin && !session.user.isStaff) {
-        return { success: false, message: "Unauthorized", timestamp: new Date() };
-    }
-
-    const validated = tagInsertSchema.parse(values);
-    const lockKey = `lock:tag:${validated.slug}`;
-
-    try {
-        return await cacheManager.withLock(lockKey, async () => {
-            const existing = await db.query.tag.findFirst({
-                where: eq(tag.slug, validated.slug)
-            });
-
-            if (existing) {
-                return { success: false, message: "Tag slug already exists", timestamp: new Date() };
-            }
-
-            const [newTag] = await db.insert(tag).values(validated).returning();
-
-            // Invalidate tag list caches
-            await cacheManager.invalidateByTag("tags_list");
-            return { success: true, message: "Tag created", data: newTag, timestamp: new Date() };
-        });
-    } catch (error) {
-        CLogger.error("Failed to create tag", { error });
-        return { success: false, message: "Internal server error", timestamp: new Date() };
-    }
-}
-
-
-/**
- * Fetches all tags for form selection with Redis caching.
- * Uses tag-based invalidation for high performance.
- */
-export async function getTagsAction(): Promise<APIResponse<Tag[]>> {
-    const CACHE_KEY = "tags:all_list"
-    const TAG_KEY = "tags"
-
-    try {
-        // 1. Attempt to retrieve from Cache
-        const cachedTags = await cacheManager.get<Tag[]>(CACHE_KEY)
-        if (cachedTags) {
-            CLogger.info(`Cache Hit: ${CACHE_KEY}`)
-            return {
-                success: true,
-                message: "Tags retrieved from cache",
-                data: cachedTags,
-                timestamp: new Date()
-            }
-        }
-
-        // 2. Database Fetch if cache miss
-        CLogger.info(`Cache Miss: ${CACHE_KEY}. Fetching from DB...`)
-        const tags = await db.query.tag.findMany({
-            orderBy: [asc(tag.name)]
+        const piece = await db.query.product.findFirst({
+            where: eq(product.id, productId),
+            columns: { id: true, slug: true, tagId: true },
+            with: { images: { columns: { urlId: true } } },
         })
+        if (!piece) return { success: false, message: "Product not found", error_code: "NOT_FOUND", timestamp: new Date() }
 
-        // 3. Store in Redis with the 'tags' invalidation tag
-        await cacheManager.set(CACHE_KEY, tags, 3600, [TAG_KEY])
+        const [ordered] = await db.select({ n: sql<number>`count(*)::int` }).from(orderItem).where(eq(orderItem.productId, productId))
+        if (ordered.n > 0) {
+            return {
+                success: false,
+                message: "This piece is in past orders, so it can't be deleted. Set its stock to 0 to stop selling it.",
+                error_code: "IN_ORDERS",
+                timestamp: new Date(),
+            }
+        }
 
+        await db.delete(product).where(eq(product.id, productId))
+        if (piece.images.length > 0) {
+            await inngest.send({ name: "file/delete.cloud", data: { publicIds: piece.images.map((i) => i.urlId) } })
+        }
+        await purgeProductCaches(piece.id, piece.slug, piece.tagId ?? undefined)
+        return { success: true, message: "Product deleted", data: null, timestamp: new Date() }
+    } catch (error) {
+        return toErrorResponse(error, { message: "Couldn't delete the product", code: "DELETE_FAILURE" })
+    }
+}
+
+/** Staff: create a category. */
+export async function createTag(values: TagInsertValues): Promise<APIResponse<Tag>> {
+    try {
+        await requireStaff()
+        const validated = tagInsertSchema.parse(values)
+        const [created] = await db.insert(tag).values(validated).onConflictDoNothing().returning()
+        if (!created) return { success: false, message: "That category already exists", error_code: "DUPLICATE", timestamp: new Date() }
+        await Promise.all([cacheManager.invalidateByTag("tags"), cacheManager.invalidateByTag("storefront")])
+        return { success: true, message: "Category created", data: created, timestamp: new Date() }
+    } catch (error) {
+        return toErrorResponse(error, { message: "Couldn't create the category", code: "TAG_CREATE_FAILED" })
+    }
+}
+
+/** All categories, for the product form. */
+export async function getTagsAction(): Promise<APIResponse<Tag[]>> {
+    try {
+        const tags = await cacheManager.wrap("tags:all_list", () => db.query.tag.findMany({ orderBy: [tag.name] }), 3600, ["tags"])
+        return { success: true, message: "Tags loaded", data: tags, timestamp: new Date() }
+    } catch (error) {
+        return toErrorResponse(error, { message: "Couldn't load categories", code: "FETCH_TAGS_ERROR" })
+    }
+}
+
+// ── Writes ─────────────────────────────────────────────────────────────────────
+
+const tagNameFromSlug = (slug: string) => slug.replace(/-/g, " ").replace(/\b\w/g, (l) => l.toUpperCase())
+
+type VariantInput = FullProductInsertValues["sizeVariants"][number]
+
+/** Insert sizes and their measurements with one multi-row insert per table. */
+async function insertVariants(tx: DbTransaction, productId: string, variants: VariantInput[]) {
+    if (variants.length === 0) return
+    const inserted = await tx
+        .insert(productSizeVariant)
+        .values(variants.map((v) => ({ productId, size: v.size, extraAmount: v.extraAmount })))
+        .returning({ id: productSizeVariant.id })
+    const measurements = variants.flatMap((v, i) =>
+        v.measurements.map((m) => ({ productSizeVariantId: inserted[i].id, key: m.key, value: m.value, unit: m.unit })),
+    )
+    if (measurements.length > 0) await tx.insert(productMeasurement).values(measurements)
+}
+
+const queueUploads = async (productId: string, slug: string, files: UploadFile[]) => {
+    if (files.length === 0) return
+    await inngest.send({
+        name: "file/process.upload",
+        data: {
+            files,
+            targetTable: "productImage",
+            urlColumn: "url",
+            idColumn: "urlId",
+            linkColumn: "productId",
+            linkId: productId,
+            folder: `products/${slug}`,
+        },
+    })
+}
+
+/** Staff: create a product with sizes and measurements in one transaction. */
+export async function createFullProduct(values: FullProductInsertValues, base64Images: UploadFile[]): Promise<APIResponse<Product>> {
+    try {
+        await requireStaff()
+        const input = fullProductInsertSchema.parse(values)
+        const uploads = uploadsSchema.parse(base64Images)
+
+        const created = await db.transaction(async (tx) => {
+            if (input.tagId) {
+                await tx.insert(tag).values({ name: tagNameFromSlug(input.tagId), slug: input.tagId }).onConflictDoNothing()
+            }
+            const [row] = await tx
+                .insert(product)
+                .values({
+                    name: input.name,
+                    slug: input.slug,
+                    description: input.description,
+                    basePrice: input.basePrice,
+                    stock: input.stock,
+                    featured: input.featured ?? false,
+                    tagId: input.tagId,
+                })
+                .onConflictDoNothing()
+                .returning()
+            if (!row) return null
+            await insertVariants(tx, row.id, input.sizeVariants)
+            return row
+        })
+        if (!created) return { success: false, message: "A product with this name or slug already exists.", error_code: "DUPLICATE", timestamp: new Date() }
+
+        await queueUploads(created.id, created.slug, uploads)
+        await purgeProductCaches(created.id, created.slug, created.tagId ?? undefined)
         return {
             success: true,
-            message: "Tags retrieved successfully",
-            data: tags,
-            timestamp: new Date()
-        }
-
-    } catch (error: unknown) {
-        const errorMessage = error instanceof Error ? error.message : "An unknown error occurred"
-
-        CLogger.error(`Failed to fetch tags: ${errorMessage}`)
-
-        return {
-            success: false,
-            message: "Failed to retrieve tags for the product form.",
+            message: uploads.length > 0 ? "Product saved. Images are uploading." : "Product saved.",
+            data: created,
             timestamp: new Date(),
-            error_code: "FETCH_TAGS_ERROR"
         }
+    } catch (error) {
+        return toErrorResponse(error, { message: "Couldn't save the product", code: "PRODUCT_CREATE_FAILED" })
     }
 }
 
-
 /**
- * Create a product with nested variants and measurements.
- * Handles on-the-fly tag creation and featured status.
- */
-export async function createFullProduct(
-    values: FullProductInsertValues,
-    base64Images: { base64Data: string, fileName: string }[]
-): Promise<APIResponse<any>> {
-    const session = await auth.api.getSession({ headers: await headers() });
-    if (!session?.user || !session.user.isAdmin && !session.user.isStaff) {
-        return { success: false, message: "Unauthorized", timestamp: new Date() };
-    }
-
-    // 1. Validation
-    const validated = productInsertSchema.parse(values);
-    const lockKey = `lock:product:${validated.slug}`;
-
-    try {
-        return await cacheManager.withLock(lockKey, async () => {
-
-            const result = await db.transaction(async (tx) => {
-                // Check for existing product slug
-                const existing = await tx.query.product.findFirst({
-                    where: eq(product.slug, validated.slug)
-                });
-
-                if (existing) {
-                    tx.rollback();
-                    return null;
-                }
-
-                // 2. Handle Tag Creation (Upsert)
-                // If a tag slug was provided, ensure it exists in the 'tag' table
-                if (validated.tagId) {
-                    await tx.insert(tag)
-                        .values({
-                            name: validated.tagId.replace(/-/g, ' ').replace(/\b\w/g, l => l.toUpperCase()),
-                            slug: validated.tagId,
-                        })
-                        .onConflictDoNothing(); // If it exists, we just move on
-                }
-
-                // 3. Insert Product (includes 'featured' and 'tag' slug)
-                const [newProduct] = await tx.insert(product).values({
-                    ...validated,
-                    featured: values.featured ?? false, // Ensure boolean mapping
-                }).returning();
-
-                // 4. Insert Variants & Measurements
-                for (const v of values.sizeVariants) {
-                    const [variant] = await tx.insert(productSizeVariant).values({
-                        productId: newProduct.id,
-                        size: v.size,
-                        extraAmount: v.extraAmount
-                    }).returning();
-
-                    if (v.measurements && v.measurements.length > 0) {
-                        await tx.insert(productMeasurement).values(
-                            v.measurements.map(m => ({
-                                productSizeVariantId: variant.id,
-                                key: m.key,
-                                value: m.value,
-                                unit: m.unit
-                            }))
-                        );
-                    }
-                }
-                return newProduct;
-            });
-
-            if (!result) {
-                return { success: false, message: "A piece with this slug already exists.", timestamp: new Date() };
-            }
-
-            // 5. Redis Shadow Cache for "Pending" Images
-            if (base64Images.length > 0) {
-                const shadowCacheKey = `pending_images:${result.id}`;
-                await cacheManager.set(
-                    shadowCacheKey,
-                    base64Images.map(img => img.base64Data),
-                    600,
-                    ["pending_uploads"]
-                );
-
-                // 6. Trigger Inngest for Background Cloudinary Upload
-                await inngest.send({
-                    name: "file/process.upload",
-                    data: {
-                        files: base64Images,
-                        targetTable: "productImage",
-                        urlColumn: "url",
-                        idColumn: "urlId",
-                        linkColumn: "productId",
-                        linkId: result.id,
-                        folder: `products/${validated.slug}`,
-                    }
-                });
-                CLogger.info(`[Inngest] Background upload initiated for: ${result.id}`);
-            }
-
-            // 7. Global Cache Invalidation
-            // We invalidate the specific product, the list, and the tag caches
-            await purgeProductCaches(result.id, result.slug, result.tagId ?? undefined);
-
-            return {
-                success: true,
-                message: "Atelier piece synchronized. Media is processing.",
-                data: result,
-                timestamp: new Date()
-            };
-        });
-    } catch (error: unknown) {
-        CLogger.error("Create Product Failure", error);
-        return {
-            success: false,
-            message: "A database error occurred while creating the piece.",
-            timestamp: new Date(),
-            error_code: "PRODUCT_CREATE_FAILED"
-        };
-    }
-}
-
-
-/**
- * Updates product metadata, variants, and measurements atomically.
- * Fields with null/undefined values are ignored to prevent data loss.
+ * Staff: update a product, its sizes and measurements. Every table is written with a
+ * fixed number of statements (no per-row queries). Sizes removed in the form are
+ * deleted unless they appear in orders.
  */
 export async function updateFullProduct(
     values: FullProductUpdateValues,
-    newImages?: { base64Data: string, fileName: string }[],
-    imagesToDelete?: string[] // Array of publicIds (urlId in your table)
-): Promise<APIResponse<any>> {
-    const session = await auth.api.getSession({ headers: await headers() });
-
-    if (!session?.user || (!session.user.isAdmin && !session.user.isStaff)) {
-        return { success: false, message: "Unauthorized", timestamp: new Date() };
-    }
-
-    const lockKey = `lock:product_update:${values.id}`;
-    const updateData = Object.fromEntries(
-        Object.entries(values).filter(([_, v]) => v != null && !["sizeVariants", "images", "id"].includes(_))
-    );
-
+    newImages: UploadFile[] = [],
+    imagesToDelete: string[] = [],
+): Promise<APIResponse<{ id: string; keptSizes: number }>> {
     try {
-        return await cacheManager.withLock(lockKey, async () => {
-            // New: Fetch old product before transaction to detect changes
-            const oldProduct = await db.query.product.findFirst({
-                where: eq(product.id, values.id)
-            });
-            const oldSlug = oldProduct?.slug;
-            const oldTagSlug = oldProduct?.tagId;  // tag is string in product table
+        await requireStaff()
+        const input = fullProductUpdateSchema.parse(values)
+        const uploads = uploadsSchema.parse(newImages)
+        const removeImages = z.array(z.string().min(1)).max(50).parse(imagesToDelete)
 
+        const before = await db.query.product.findFirst({
+            where: eq(product.id, input.id),
+            columns: { slug: true, tagId: true },
+            with: { sizeVariants: { columns: { id: true } } },
+        })
+        if (!before) return { success: false, message: "Product not found", error_code: "NOT_FOUND", timestamp: new Date() }
 
-            const result = await db.transaction(async (tx) => {
-                // 1. Update Base Metadata
-                if (Object.keys(updateData).length > 0) {
-                    await tx.update(product).set(updateData).where(eq(product.id, values.id));
+        const result = await cacheManager.withLock(`product:update:${input.id}`, () =>
+            db.transaction(async (tx) => {
+                const { id, sizeVariants } = input
+                const editable = { name: input.name, slug: input.slug, description: input.description, basePrice: input.basePrice, stock: input.stock, featured: input.featured, tagId: input.tagId }
+                const patch = Object.fromEntries(Object.entries(editable).filter(([, v]) => v !== undefined && v !== null)) as Partial<typeof editable>
+                if (typeof patch.tagId === "string") {
+                    await tx.insert(tag).values({ name: tagNameFromSlug(patch.tagId), slug: patch.tagId }).onConflictDoNothing()
                 }
+                if (Object.keys(patch).length > 0) await tx.update(product).set(patch).where(eq(product.id, id))
 
-                // 2. Sync Variants & Measurements (Upsert Logic)
-                if (values.sizeVariants) {
-                    for (const v of values.sizeVariants) {
-                        let vId = v.id;
-                        if (vId) {
-                            await tx.update(productSizeVariant)
-                                .set({ size: v.size, extraAmount: v.extraAmount })
-                                .where(eq(productSizeVariant.id, vId));
-                        } else {
-                            const [newV] = await tx.insert(productSizeVariant).values({
-                                productId: values.id,
-                                size: v.size,
-                                extraAmount: v.extraAmount
-                            }).returning();
-                            vId = newV.id;
-                        }
+                let keptSizes = 0
+                if (sizeVariants) {
+                    const ownIds = new Set(before.sizeVariants.map((v) => v.id))
+                    const existing = sizeVariants.filter((v) => v.id && ownIds.has(v.id))
+                    const fresh = sizeVariants.filter((v) => !v.id || !ownIds.has(v.id))
+                    const keepIds = existing.map((v) => v.id!)
 
-                        for (const m of v.measurements) {
-                            if (m.id) {
-                                await tx.update(productMeasurement)
-                                    .set({ key: m.key, value: m.value, unit: m.unit })
-                                    .where(eq(productMeasurement.id, m.id));
-                            } else {
-                                await tx.insert(productMeasurement).values({
-                                    productSizeVariantId: vId,
-                                    key: m.key, value: m.value, unit: m.unit
-                                });
-                            }
-                        }
+                    // Removed sizes: delete the ones never ordered; keep the rest for history.
+                    const removable = await tx
+                        .select({ id: productSizeVariant.id })
+                        .from(productSizeVariant)
+                        .where(
+                            and(
+                                eq(productSizeVariant.productId, id),
+                                keepIds.length > 0 ? notInArray(productSizeVariant.id, keepIds) : undefined,
+                                sql`not exists (select 1 from ${orderItem} where ${orderItem.sizeVariantId} = ${productSizeVariant.id})`,
+                            ),
+                        )
+                    const removedCount = before.sizeVariants.length - keepIds.length
+                    keptSizes = removedCount - removable.length
+                    if (removable.length > 0) {
+                        await tx.delete(productSizeVariant).where(inArray(productSizeVariant.id, removable.map((r) => r.id)))
                     }
-                }
 
-                // 3. Handle Immediate DB Deletions for Images
-                if (imagesToDelete && imagesToDelete.length > 0) {
-                    await tx.delete(productImage)
-                        .where(and(
-                            eq(productImage.productId, values.id),
-                            inArray(productImage.urlId, imagesToDelete)
-                        ));
-                }
-
-                return { id: values.id };
-            });
-
-            // --- Background Tasks (Non-blocking) ---
-
-            // 4. Handle Cloudinary Deletions via Inngest
-            if (imagesToDelete && imagesToDelete.length > 0) {
-                await inngest.send({
-                    name: "file/delete.cloud",
-                    data: { publicIds: imagesToDelete }
-                });
-            }
-
-            // 5. Handle New Uploads with Shadow Cache
-            if (newImages && newImages.length > 0) {
-                const shadowKey = `pending_images:${values.id}`;
-                await cacheManager.set(shadowKey, newImages.map(i => i.base64Data), 600);
-
-                await inngest.send({
-                    name: "file/process.upload",
-                    data: {
-                        files: newImages,
-                        targetTable: "productImage",
-                        urlColumn: "url",
-                        idColumn: "urlId",
-                        linkColumn: "productId",
-                        linkId: values.id,
-                        folder: `products/${values.slug || 'updates'}`,
+                    if (existing.length > 0) {
+                        // One UPDATE for every kept size.
+                        await tx.execute(sql`
+                            UPDATE product_size_variant AS v
+                            SET size = x.size::product_size_variant_enum, extra_amount = x.extra::numeric, updated_at = now()
+                            FROM (VALUES ${sql.join(
+                                existing.map((v) => sql`(${v.id}, ${v.size}, ${v.extraAmount})`),
+                                sql`, `,
+                            )}) AS x(id, size, extra)
+                            WHERE v.id = x.id
+                        `)
+                        // Replace their measurements: one delete + one multi-row insert.
+                        await tx.delete(productMeasurement).where(inArray(productMeasurement.productSizeVariantId, keepIds))
+                        const rows = existing.flatMap((v) =>
+                            v.measurements.map((m) => ({ productSizeVariantId: v.id!, key: m.key, value: m.value, unit: m.unit })),
+                        )
+                        if (rows.length > 0) await tx.insert(productMeasurement).values(rows)
                     }
-                });
-            }
+                    await insertVariants(tx, id, fresh)
+                }
 
-            // 6. Proficient Cache Invalidation
-            await purgeProductCaches(
-                values.id,
-                values.slug ?? oldSlug,  // Use new if provided, else old
-                values.tagId || oldTagSlug || undefined,  // Use new if provided, else old
-                oldSlug,  // Pass old for change detection
-                oldTagSlug || undefined  // Pass old for change detection
-            );
+                if (removeImages.length > 0) {
+                    await tx.delete(productImage).where(and(eq(productImage.productId, id), inArray(productImage.urlId, removeImages)))
+                }
+                return { id, keptSizes }
+            }),
+        )
 
-            return {
-                success: true,
-                message: "Product records and asset sync updated.",
-                data: result,
-                timestamp: new Date()
-            };
-        });
+        if (removeImages.length > 0) await inngest.send({ name: "file/delete.cloud", data: { publicIds: removeImages } })
+        await queueUploads(input.id, input.slug ?? before.slug, uploads)
+        await purgeProductCaches(input.id, input.slug ?? before.slug, input.tagId ?? before.tagId ?? undefined, before.slug, before.tagId ?? undefined)
+
+        return {
+            success: true,
+            message:
+                result.keptSizes > 0
+                    ? `Product updated. ${result.keptSizes} removed size(s) are in past orders and were kept.`
+                    : "Product updated.",
+            data: result,
+            timestamp: new Date(),
+        }
     } catch (error) {
-        CLogger.error("Critical update failure", { error });
-        return { success: false, message: "Update failed", timestamp: new Date(), error_code: "PRODUCT_UPDATE_ERR" };
+        CLogger.error("[products] update failed", { error })
+        return toErrorResponse(error, { message: "Couldn't update the product", code: "PRODUCT_UPDATE_ERR" })
     }
 }
 
-
-/**
- * Standardized invalidator to ensure Storefront and Admin stay in sync.
- */
-async function purgeProductCaches(
-    productId?: string,
-    slug?: string,
-    tagSlug?: string,
-    oldSlug?: string,  // New: Optional old slug for handling updates where slug changes
-    oldTagSlug?: string  // New: Optional old tag slug for handling updates where tag changes
-) {
-    const tagsToInvalidate = [
-        "products_list",       // Paginated lists (Admin & Store)
-        "products",            // General product tag
-        "featured_products",   // Featured section
-        "admin_dashboard",     // Admin specific views
-        "tags_list",           // Add: For tag lists (e.g., when new tags are created/upserted)
-        "tags"                 // Add: For general tags cache (e.g., in getTagsAction)
-    ];
-    const keysToInvalidate = [
-        "storefront:context:static", // Tags & Featured cache
-        "storefront:v1:collection"   // Legacy/Other collection cache
-    ];
-    // Build promises
-    const tasks: Promise<any>[] = [
-        ...tagsToInvalidate.map(tag => cacheManager.invalidateByTag(tag)),
-        ...keysToInvalidate.map(key => cacheManager.invalidate(key)),
-        // 3. Pattern-based invalidation (CRITICAL for paginated lists with search queries)
-        // This targets `products:admin:list:*` to catch all permutations of cursor/limit/q
-        cacheManager.invalidatePattern("products:admin:list:*"),
-        cacheManager.invalidatePattern("products:list:*"),
-        cacheManager.invalidatePattern("storefront:products:*")  // Add: Explicitly cover all storefront product variations
-    ];
-    // Targeted invalidations
-    if (productId) tasks.push(cacheManager.invalidateByTag(`product:${productId}`));
-    if (slug) tasks.push(cacheManager.invalidateByTag(`product:${slug}`));
-    if (tagSlug) tasks.push(cacheManager.invalidateByTag(`tag_products:${tagSlug}`));
-    // New: Handle old values if provided (for updates)
-    if (oldSlug && oldSlug !== slug) {
-        tasks.push(cacheManager.invalidateByTag(`product:${oldSlug}`));
-    }
-    if (oldTagSlug && oldTagSlug !== tagSlug) {
-        tasks.push(cacheManager.invalidateByTag(`tag_products:${oldTagSlug}`));
-    }
-    await Promise.all(tasks);
-    // Refresh Next.js Cache
-    revalidatePath("/");
-    revalidatePath("/dashboard/products");
-    revalidatePath("/(store)", "layout");
+/** Keep storefront and admin in step after any product write. */
+async function purgeProductCaches(productId?: string, slug?: string, tagSlug?: string, oldSlug?: string, oldTagSlug?: string) {
+    const tags = new Set(["products_list", "products", "featured_products", "admin_dashboard", "admin_products", "tags", "storefront"])
+    if (productId) tags.add(`product:${productId}`)
+    if (slug) tags.add(`product:${slug}`)
+    if (oldSlug) tags.add(`product:${oldSlug}`)
+    if (tagSlug) tags.add(`tag_products:${tagSlug}`)
+    if (oldTagSlug) tags.add(`tag_products:${oldTagSlug}`)
+    await Promise.all([...tags].map((t) => cacheManager.invalidateByTag(t)))
+    revalidatePath("/", "layout")
 }

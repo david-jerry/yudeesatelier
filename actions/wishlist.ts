@@ -1,172 +1,86 @@
 "use server"
 
+import { and, desc, eq } from "drizzle-orm"
 import { revalidatePath } from "next/cache"
-import { auth } from "@/lib/auth"
-import { headers } from "next/headers"
+import { z } from "zod"
 import db from "@/db"
-import { wishlist } from "@/db/models"
-import { and, eq, desc } from "drizzle-orm"
-import { APIResponse } from "@/types/api"
-import { CLogger } from "@/lib/logger"
+import { wishlist, type FullWishlistItem } from "@/db/models/wishlist"
 import { cacheManager } from "@/lib/redis"
-import { FullWishlistItem } from "@/db/models/wishlist"
+import { requireUser, toErrorResponse } from "@/lib/session"
+import type { APIResponse } from "@/types/api"
 
-const WISHLIST_TTL = 3600;
+const WISHLIST_TTL = 3600
+const productIdSchema = z.string().min(1).max(64)
+const tagFor = (userId: string) => `wishlist:${userId}`
 
-/**
- * List all items in the user's wishlist (Cached)
- */
+/** The signed-in user's saved pieces, newest first. */
 export async function getWishlist(): Promise<APIResponse<FullWishlistItem[]>> {
-    const session = await auth.api.getSession({ headers: await headers() })
-
-    if (!session?.user) {
-        return {
-            success: false,
-            message: "Unauthorized access.",
-            timestamp: new Date()
-        }
-    }
-
-    const cacheKey = `wishlist_list:${session.user.id}`;
-    const wishlistTag = `wishlist:${session.user.id}`;
-
     try {
+        const me = await requireUser()
         const data = await cacheManager.wrap(
-            cacheKey,
-            async () => {
-                CLogger.info(`[DB_HIT] Fetching wishlist from DB for user: ${session.user.id}`);
-                return await db.query.wishlist.findMany({
-                    where: eq(wishlist.userId, session.user.id),
-                    with: {
-                        product: {
-                            with: {
-                                tag: true,
-                                images: true,
-                                sizeVariants: {
-                                    with: {
-                                        measurements: true
-                                    }
-                                },
-                            }
-                        }
-                    },
+            `wishlist_list:${me.id}`,
+            async () =>
+                (await db.query.wishlist.findMany({
+                    where: eq(wishlist.userId, me.id),
+                    with: { product: { with: { tag: true, images: true, sizeVariants: { with: { measurements: true } } } } },
                     orderBy: [desc(wishlist.createdAt)],
-                });
-            },
+                    limit: 100,
+                })) as FullWishlistItem[],
             WISHLIST_TTL,
-            [wishlistTag]
-        );
-
-        return {
-            success: true,
-            message: "Wishlist retrieved successfully.",
-            data: data,
-            timestamp: new Date()
-        }
+            [tagFor(me.id)],
+        )
+        return { success: true, message: "Wishlist loaded", data, timestamp: new Date() }
     } catch (error) {
-        CLogger.error("Wishlist fetch error", { error })
-        return {
-            success: false,
-            message: "Could not retrieve your wishlist.",
-            timestamp: new Date()
-        }
+        return toErrorResponse(error, { message: "Couldn't load your wishlist", code: "FETCH_ERROR" })
     }
 }
 
-/**
- * Add a product to the user's wishlist with Distributed Locking
- */
+/** Just the saved product ids, for heart buttons across the store (cheap, cached). */
+export async function getWishlistProductIds(): Promise<APIResponse<string[]>> {
+    try {
+        const me = await requireUser()
+        const data = await cacheManager.wrap(
+            `wishlist_ids:${me.id}`,
+            async () =>
+                (
+                    await db.select({ productId: wishlist.productId }).from(wishlist).where(eq(wishlist.userId, me.id)).limit(500)
+                ).map((r) => r.productId),
+            WISHLIST_TTL,
+            [tagFor(me.id)],
+        )
+        return { success: true, message: "Wishlist ids loaded", data, timestamp: new Date() }
+    } catch (error) {
+        return toErrorResponse(error, { message: "Couldn't load your wishlist", code: "FETCH_ERROR" })
+    }
+}
+
+async function afterChange(userId: string) {
+    await cacheManager.invalidateByTag(tagFor(userId))
+    revalidatePath("/dashboard/wishlist")
+}
+
+/** Save a piece. Idempotent: the unique (user, product) index makes repeats a no-op. */
 export async function addToWishlist(productId: string): Promise<APIResponse<undefined>> {
-    const session = await auth.api.getSession({ headers: await headers() })
-    if (!session?.user) {
-        return { success: false, message: "Unauthorized", timestamp: new Date() }
-    }
-
-    const lockResource = `wishlist_add:${session.user.id}:${productId}`;
-
     try {
-        return await cacheManager.withLock(lockResource, async () => {
-            // 1. Check existence within the lock
-            const existing = await db.query.wishlist.findFirst({
-                where: and(
-                    eq(wishlist.userId, session.user.id),
-                    eq(wishlist.productId, productId)
-                )
-            });
-
-            if (existing) {
-                return {
-                    success: true,
-                    message: "Already in wishlist.",
-                    timestamp: new Date()
-                };
-            }
-
-            // 2. Perform DB insert
-            await db.insert(wishlist).values({
-                userId: session.user.id,
-                productId: productId,
-            });
-
-            // 3. Invalidate cache
-            await cacheManager.invalidateByTag(`wishlist:${session.user.id}`);
-
-            CLogger.info(`Wishlist updated. Cache invalidated for user ${session.user.id}`);
-            revalidatePath("/dashboard/wishlist");
-
-            return {
-                success: true,
-                message: "Added successfully.",
-                timestamp: new Date()
-            };
-        });
+        const me = await requireUser()
+        const id = productIdSchema.parse(productId)
+        await db.insert(wishlist).values({ userId: me.id, productId: id }).onConflictDoNothing()
+        await afterChange(me.id)
+        return { success: true, message: "Saved to your wishlist", timestamp: new Date() }
     } catch (error) {
-        CLogger.error("Error in addToWishlist with lock", { error });
-        return {
-            success: false,
-            message: "Action failed. Please try again.",
-            timestamp: new Date()
-        };
+        return toErrorResponse(error, { message: "Couldn't save this piece", code: "WISHLIST_ADD_FAILED" })
     }
 }
 
-/**
- * Remove a product from the wishlist with Distributed Locking
- */
+/** Remove a piece. Idempotent. */
 export async function removeFromWishlist(productId: string): Promise<APIResponse<undefined>> {
-    const session = await auth.api.getSession({ headers: await headers() })
-    if (!session?.user) {
-        return { success: false, message: "Unauthorized", timestamp: new Date() }
-    }
-
-    const lockResource = `wishlist_remove:${session.user.id}:${productId}`;
-
     try {
-        return await cacheManager.withLock(lockResource, async () => {
-            await db.delete(wishlist).where(
-                and(
-                    eq(wishlist.userId, session.user.id),
-                    eq(wishlist.productId, productId)
-                )
-            );
-
-            await cacheManager.invalidateByTag(`wishlist:${session.user.id}`);
-
-            CLogger.info(`Wishlist item removed. Cache invalidated for user ${session.user.id}`);
-            revalidatePath("/dashboard/wishlist");
-
-            return {
-                success: true,
-                message: "Item removed.",
-                timestamp: new Date()
-            };
-        });
+        const me = await requireUser()
+        const id = productIdSchema.parse(productId)
+        await db.delete(wishlist).where(and(eq(wishlist.userId, me.id), eq(wishlist.productId, id)))
+        await afterChange(me.id)
+        return { success: true, message: "Removed from your wishlist", timestamp: new Date() }
     } catch (error) {
-        CLogger.error("Error in removeFromWishlist with lock", { error });
-        return {
-            success: false,
-            message: "Failed to remove item.",
-            timestamp: new Date()
-        };
+        return toErrorResponse(error, { message: "Couldn't remove this piece", code: "WISHLIST_REMOVE_FAILED" })
     }
 }

@@ -235,12 +235,12 @@ export function ProductList() {
 									<p
 										className={cn(
 											"text-sm font-mono",
-											Number(product.quantity) < 5
+											product.stock < 5
 												? "text-orange-600"
 												: "text-primary",
 										)}
 									>
-										{product.quantity}
+										{product.stock}
 									</p>
 								</div>
 							</div>

@@ -1,108 +1,58 @@
 "use server"
 
+import { and, desc, eq, sql } from "drizzle-orm"
 import db from "@/db"
-import { Order, order, OrderItem } from "@/db/models/order"
-import { Wishlist, wishlist } from "@/db/models/wishlist"
-import { auth } from "@/lib/auth"
-import { CLogger } from "@/lib/logger"
-import { eq, sql, desc } from "drizzle-orm"
-import { headers } from "next/headers"
-import { cacheManager as cache } from "@/lib/redis" // Assuming your CacheManager path
-import { APIResponse } from "@/types/api"
-import { FullWishlistItem } from "@/db/models/wishlist"
-
-
-export async function getDashboardAnalytics(): Promise<APIResponse<DashboardAnalytics>> {
-    const session = await auth.api.getSession({ headers: await headers() });
-
-    if (!session?.user) {
-        CLogger.error(`[Auth] Unauthorized analytics fetch`);
-        return { success: false, message: "Unauthorized", timestamp: new Date(), error_code: "UNAUTHORIZED" };
-    }
-
-    const userId = session.user.id;
-    const cacheKey = `dashboard:analytics:${userId}`;
-
-    // Wrapping the logic in CacheManager.wrap for automatic get/set
-    return await cache.wrap(
-        cacheKey,
-        async () => {
-            CLogger.info(`[DB_FETCH] Aggregating dashboard data for user: ${userId}`);
-
-            // 1. Total Purchases
-            const totalSpentResult = await db
-                .select({
-                    total: sql<number>`sum(${order.totalAmount})`,
-                })
-                .from(order)
-                .where(eq(order.userId, userId));
-
-            // 2. Recent 4 Orders
-            const recentOrders = await db.query.order.findMany({
-                where: eq(order.userId, userId),
-                limit: 4,
-                orderBy: [desc(order.createdAt)],
-                with: { items: true },
-            });
-
-            // 3. Recent 3 Wishlist Items
-            const recentWishlist = await db.query.wishlist.findMany({
-                where: eq(wishlist.userId, userId),
-                with: {
-                    product: {
-                        with: {
-                            tag: true,
-                            images: true,
-                            sizeVariants: {
-                                with: {
-                                    measurements: true
-                                }
-                            },
-                        }
-                    }
-                },
-                orderBy: [desc(wishlist.createdAt)],
-            });
-
-            return {
-                success: true,
-                data: {
-                    totalSpent: totalSpentResult[0]?.total || 0,
-                    recentOrders,
-                    recentWishlist,
-                    isAdmin: session.user.isAdmin || session.user.isStaff
-                },
-                message: "Dashboard analytics fetched successfully",
-                timestamp: new Date(),
-            };
-        },
-        1800, // 30 mins TTL
-        [`user_caches:${userId}`]
-    );
-}
+import { order, type Order, type OrderItem } from "@/db/models/order"
+import { wishlist, type FullWishlistItem } from "@/db/models/wishlist"
+import { cacheManager } from "@/lib/redis"
+import { requireUser, toErrorResponse } from "@/lib/session"
+import type { APIResponse } from "@/types/api"
 
 export type DashboardAnalytics = {
-    totalSpent: number,
-    recentOrders: {
-        id: string;
-        updatedAt: Date;
-        createdAt: Date;
-        userId: string | null;
-        orderId: string;
-        guestEmail: string | null;
-        phone: string | null;
-        totalAmount: string;
-        status: string;
-        isPaid: boolean;
-        paidAt: Date | null;
-        items: {
-            orderId: string;
-            quantity: string;
-            productId: string;
-            sizeVariantId: string;
-            priceAtPurchase: string;
-        }[];
-    }[],
-    recentWishlist: FullWishlistItem[],
+    totalSpent: number
+    recentOrders: (Order & { items: OrderItem[] })[]
+    recentWishlist: FullWishlistItem[]
     isAdmin: boolean
+}
+
+/** The signed-in user's dashboard summary: paid spend, last 4 orders, last 3 saved pieces. */
+export async function getDashboardAnalytics(): Promise<APIResponse<DashboardAnalytics>> {
+    try {
+        const me = await requireUser()
+        const data = await cacheManager.wrap(
+            `dashboard:analytics:${me.id}`,
+            async () => {
+                // Three independent queries, run together.
+                const [[spent], recentOrders, recentWishlist] = await Promise.all([
+                    db
+                        .select({ total: sql<string>`coalesce(sum(${order.totalAmount}), 0)` })
+                        .from(order)
+                        .where(and(eq(order.userId, me.id), eq(order.isPaid, true))),
+                    db.query.order.findMany({
+                        where: eq(order.userId, me.id),
+                        limit: 4,
+                        orderBy: [desc(order.createdAt)],
+                        with: { items: true },
+                    }),
+                    db.query.wishlist.findMany({
+                        where: eq(wishlist.userId, me.id),
+                        limit: 3,
+                        orderBy: [desc(wishlist.createdAt)],
+                        with: { product: { with: { tag: true, images: true, sizeVariants: { with: { measurements: true } } } } },
+                    }),
+                ])
+                return {
+                    totalSpent: Number(spent?.total ?? 0),
+                    recentOrders,
+                    recentWishlist: recentWishlist as FullWishlistItem[],
+                    isAdmin: Boolean(me.isAdmin || me.isStaff),
+                }
+            },
+            600,
+            [`user_orders:${me.id}`, `wishlist:${me.id}`, "orders"],
+        )
+        return { success: true, message: "Dashboard loaded", data, timestamp: new Date() }
+    } catch (error) {
+        return toErrorResponse(error, { message: "Couldn't load your dashboard", code: "FETCH_ERROR" })
+    }
 }

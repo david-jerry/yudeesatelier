@@ -354,15 +354,19 @@ export function ProductForm({
 					/>
 
 					<Controller
-						name="quantity"
+						name="stock"
 						control={form.control}
 						render={({ field }) => (
 							<Field>
 								<FieldLabel className="text-[10px] uppercase tracking-widest text-muted-foreground">
-									Inventory Quantity
+									Stock on hand
 								</FieldLabel>
 								<Input
 									{...field}
+									type="number"
+									min={0}
+									inputMode="numeric"
+									value={field.value ?? 0}
 									className="rounded-none border-primary/20"
 								/>
 							</Field>

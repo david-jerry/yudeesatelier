@@ -83,7 +83,7 @@ export function ProductActionModal({
 					slug: initialData.slug,
 					description: initialData.description || "",
 					basePrice: initialData.basePrice,
-					quantity: initialData.quantity,
+					stock: initialData.stock,
 					featured: initialData.featured,
 					tagId: initialData.tagId || undefined,
 					sizeVariants:
@@ -105,7 +105,7 @@ export function ProductActionModal({
 				name: "",
 				slug: "",
 				basePrice: "0.00",
-				quantity: "1",
+				stock: 1,
 				featured: false,
 				sizeVariants: [
 					{ size: "M", extraAmount: "0.00", measurements: [] },
