@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { Slider } from "@/components/ui/slider"
 import { useShopFacets } from "@/hooks/useShop"
 import { useShopParams } from "@/hooks/useShopParams"
@@ -42,9 +42,9 @@ export const ShopFilters = () => {
 	const { filters, setParams, clear } = useShopParams()
 	const { data: facets } = useShopFacets()
 	const priceMax = facets?.priceMax ?? 0
-	const [price, setPrice] = useState(filters.maxPrice ?? priceMax)
-
-	useEffect(() => setPrice(filters.maxPrice ?? priceMax), [filters.maxPrice, priceMax])
+	// While dragging, the slider shows a draft; the URL only changes on release.
+	const [draft, setDraft] = useState<number | null>(null)
+	const price = draft ?? filters.maxPrice ?? priceMax
 
 	const hasFilters = Boolean(filters.tag || filters.size || filters.maxPrice || filters.search)
 
@@ -118,8 +118,11 @@ export const ShopFilters = () => {
 						max={Math.ceil(priceMax / PRICE_STEP) * PRICE_STEP}
 						step={PRICE_STEP}
 						value={[price]}
-						onValueChange={([value]) => setPrice(value)}
-						onValueCommit={([value]) => setParams({ max: value >= priceMax ? undefined : value })}
+						onValueChange={([value]) => setDraft(value)}
+						onValueCommit={([value]) => {
+							setParams({ max: value >= priceMax ? undefined : value })
+							setDraft(null)
+						}}
 						aria-label="Maximum price"
 					/>
 				</fieldset>

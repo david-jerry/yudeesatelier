@@ -16,21 +16,19 @@ type AtelierCanvasProps = {
 export const AtelierCanvas = ({ progressRef, className }: AtelierCanvasProps) => {
 	const canvasRef = useRef<HTMLCanvasElement>(null)
 	const sceneRef = useRef<AtelierScene | null>(null)
-	const [fallback, setFallback] = useState(false)
+	// Rendered client-only (dynamic import, ssr: false), so checking WebGL here is safe.
+	const [fallback, setFallback] = useState(() => !webglAvailable())
 
 	useEffect(() => {
 		const canvas = canvasRef.current
-		if (!canvas) return
-		if (!webglAvailable()) {
-			setFallback(true)
-			return
-		}
+		if (!canvas || fallback) return
 		let scene: AtelierScene
 		try {
 			scene = createAtelierScene(canvas, { reducedMotion: prefersReducedMotion() })
 		} catch {
-			setFallback(true)
-			return
+			// Context creation can still fail (blocklisted GPU); fall back on the next frame.
+			const frame = requestAnimationFrame(() => setFallback(true))
+			return () => cancelAnimationFrame(frame)
 		}
 		sceneRef.current = scene
 		scene.resize()
@@ -74,7 +72,7 @@ export const AtelierCanvas = ({ progressRef, className }: AtelierCanvasProps) =>
 			scene.dispose()
 			sceneRef.current = null
 		}
-	}, [progressRef])
+	}, [progressRef, fallback])
 
 	if (fallback) {
 		return (
