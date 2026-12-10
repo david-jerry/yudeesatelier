@@ -155,44 +155,30 @@
     outline-offset: 3px;
   }
 
-  .ql-toolbar.ql-snow {
-		background-color: var(--muted) !important;
-		border: 1px solid var(--border) !important;
-		@apply rounded-t-md!;
-	}
-
-	.ql-container.ql-snow {
-		border: 1px solid var(--border) !important;
-		@apply rounded-b-md!;
-	}
-
-	.ql-snow .ql-fill,
-	.ql-snow .ql-stroke.ql-fill {
-		fill: var(--foreground) !important;
-		border: 1px solid var(--border) !important;
-	}
-
-	.ql-snow .ql-stroke {
-		stroke: var(--foreground) !important;
-	}
-
-	.ql-snow .ql-picker-options {
-		background-color: var(--muted) !important;
-		color: var(--foreground) !important;
-	}
-
-	.ql-snow .ql-picker {
-		color: var(--foreground) !important;
-	}
-
-	.ql-snow .ql-picker {
-		@apply text-foreground! hover:text-muted-foreground!;
-	}
-
-	.ql-editor,
-	.ql-blank::before {
-		@apply leading-7 min-h-40! text-foreground!;
-	}
+  /* Rich text: the editor and the product page share these (DESIGN.md §3). */
+  .rich-text {
+    @apply text-[15px] leading-relaxed text-foreground;
+  }
+  .rich-text > * + * { margin-top: 0.75em; }
+  .rich-text h2 { @apply font-heading text-2xl font-semibold leading-tight; }
+  .rich-text h3 { @apply font-heading text-xl font-semibold leading-snug; }
+  .rich-text h4 { @apply font-mono text-[11px] uppercase tracking-[0.08em]; }
+  .rich-text ul { @apply list-disc pl-5; }
+  .rich-text ol { @apply list-decimal pl-5; }
+  .rich-text li > p { margin: 0; }
+  .rich-text blockquote { @apply border-l-2 border-foreground pl-4 text-muted-foreground; }
+  .rich-text hr { @apply my-6 border-border; }
+  .rich-text a { @apply underline underline-offset-4 hover:text-muted-foreground; }
+  .rich-text p.is-editor-empty:first-child::before {
+    content: attr(data-placeholder);
+    @apply pointer-events-none float-left h-0 text-muted-foreground;
+  }
+  /* Descriptions saved by the old Quill editor */
+  .rich-text .ql-align-center { text-align: center; }
+  .rich-text .ql-align-right { text-align: right; }
+  .rich-text .ql-align-justify { text-align: justify; }
+  .rich-text .ql-indent-1 { padding-left: 2em; }
+  .rich-text .ql-indent-2 { padding-left: 4em; }
 }
 @layer components {
   /* Mono uppercase label (DESIGN.md §3) */

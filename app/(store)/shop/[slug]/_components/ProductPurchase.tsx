@@ -66,7 +66,7 @@ export const ProductPurchase = ({ product }: { product: ProductDetailDTO }) => {
 					<AccordionContent>
 						{product.description ? (
 							<div
-								className="prose prose-sm max-w-none text-muted-foreground prose-p:leading-relaxed"
+								className="rich-text text-muted-foreground"
 								// Sanitised on the server (actions/storefront.ts).
 								dangerouslySetInnerHTML={{ __html: product.description }}
 							/>

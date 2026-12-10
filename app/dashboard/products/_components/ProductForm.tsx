@@ -31,7 +31,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select"
-import Editor from "@/components/common/Editor"
+import { RichTextEditor } from "@/components/editor/RichTextEditor"
 import { FullProductInsertValues } from "@/db/models/product"
 import { MeasurementsArray } from "./MeasurementsArray"
 import { cn } from "@/lib/utils"
@@ -389,12 +389,19 @@ export function ProductForm({
 				<Controller
 					name="description"
 					control={form.control}
-					render={({ field }) => (
-						<Field>
-							<FieldLabel className="text-[10px] uppercase tracking-widest text-muted-foreground">
-								Narrative
+					render={({ field, fieldState }) => (
+						<Field data-invalid={fieldState.invalid}>
+							<FieldLabel htmlFor="product-description" className="text-[10px] uppercase tracking-widest text-muted-foreground">
+								Description
 							</FieldLabel>
-							<Editor field={field} />
+							<RichTextEditor
+								id="product-description"
+								value={field.value ?? ""}
+								onChange={field.onChange}
+								onBlur={field.onBlur}
+								invalid={fieldState.invalid}
+								placeholder="Describe the piece: fabric, fit, how it is made…"
+							/>
 						</Field>
 					)}
 				/>
