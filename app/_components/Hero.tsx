@@ -34,7 +34,7 @@ export function Hero({ products }: { products: FullProduct[] }) {
 	const backgroundImage =
 		currentProduct?.images?.[0]?.url.length > 5
 			? currentProduct.images[0].url
-			: "https://unsplash.com/photos/a-woman-sitting-on-the-ground-with-her-legs-crossed-yjwehHiMGpg"
+			: "/hero.jpg"
 
 	return (
 		<section
@@ -55,12 +55,12 @@ export function Hero({ products }: { products: FullProduct[] }) {
 						transition={{ duration: 2, ease: "easeInOut" }}
 						className="absolute inset-0"
 					>
-						<Image
+						<img
 							src={backgroundImage}
 							alt={currentProduct?.name || config.TITLE}
-							fill
+							// fill
 							className="object-cover grayscale-[0.3] brightness-[0.6] dark:brightness-[0.4]"
-							priority
+							// priority
 						/>
 					</motion.div>
 				</AnimatePresence>
