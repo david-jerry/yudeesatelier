@@ -1,10 +1,10 @@
 import React from "react"
-import { ReviewRegistry } from "./ReviewsList"
+import { ReviewsList } from "./ReviewsList"
 
 export default function ReviewsPage() {
 	return (
 		<>
-			<ReviewRegistry />
+			<ReviewsList />
 		</>
 	)
 }

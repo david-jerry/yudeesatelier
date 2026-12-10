@@ -7,7 +7,6 @@ import {
 	CheckCircle2,
 	XCircle,
 	Trash2,
-	MessageSquareQuote,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
@@ -20,8 +19,6 @@ import { ResponsiveModal } from "@/components/common/ResponsiveModal"
 import { useAuth } from "@/hooks/useAuth"
 import { useDashboardList } from "@/hooks/useDashboardList"
 import { queryKeys } from "@/lib/query-keys"
-import { Badge } from "@/components/ui/badge"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { toast } from "sonner"
 import { cn } from "@/lib/utils"
 import type { FullReview } from "@/db/models/reviews"
@@ -29,8 +26,11 @@ import { ListHeader } from "@/components/dashboard/ListHeader"
 import { ListBody } from "@/components/dashboard/ListBody"
 import { ListSkeleton } from "@/components/dashboard/ListSkeleton"
 import { RestrictedAccess } from "@/components/dashboard/RestrictedAccess"
+import { ListRow, ListRows } from "@/components/dashboard/ListRow"
+import { Meta } from "@/components/dashboard/Meta"
+import { StatusBadge } from "@/components/dashboard/StatusBadge"
 
-export function ReviewRegistry() {
+export function ReviewsList() {
 	const [selectedReview, setSelectedReview] = React.useState<
 		FullReview | undefined
 	>(undefined)
@@ -73,7 +73,7 @@ export function ReviewRegistry() {
 		try {
 			const res = await deleteReview(id)
 			if (res.success) {
-				toast.success("Review purged from archives")
+				toast.success("Review deleted")
 				queryClient.invalidateQueries({
 					queryKey: queryKeys.dashboard.reviews.all,
 				})
@@ -88,8 +88,9 @@ export function ReviewRegistry() {
 		return <RestrictedAccess message="This page is for staff only." />
 
 	return (
-		<div className="container mx-auto px-6 py-10 space-y-10">
+		<div className="space-y-10">
 			<ListHeader
+				eyebrow="Studio"
 				title="Reviews"
 				description="Approve or hide customer reviews"
 				search={{
@@ -108,184 +109,103 @@ export function ReviewRegistry() {
 					noun: "reviews",
 				}}
 			>
-					<div className="grid grid-cols-1 border-t border-border/40">
-						{allReviews.map((r) => (
-							<div
-								key={r.id}
-								onClick={() => setSelectedReview(r)}
-								className="group flex flex-col md:flex-row items-center gap-10 py-12 px-6 hover:bg-muted/5 transition-all border-b border-border/40 cursor-pointer"
-							>
-								{/* ... (Review Item Content) */}
-								<div className="flex flex-col items-center gap-2">
-									<div className="text-4xl font-serif italic text-primary/80 group-hover:text-primary transition-colors">
-										{r.rating}.0
-									</div>
-									<div className="flex gap-0.5">
-										{[...Array(5)].map((_, i) => (
-											<Star
-												key={i}
-												className={cn(
-													"h-2.5 w-2.5",
-													i < r.rating
-														? "fill-primary text-primary"
-														: "text-muted-foreground/20",
-												)}
-											/>
-										))}
-									</div>
-								</div>
-
-								<div className="flex-1 space-y-3 text-center md:text-left">
-									<div className="flex items-center justify-center md:justify-start gap-3">
-										<Avatar className="h-6 w-6 border border-border/40 grayscale group-hover:grayscale-0">
-											<AvatarImage
-												src={r.user?.image ?? undefined}
-											/>
-											<AvatarFallback className="text-[8px] font-mono">
-												{r.user?.name
-													?.substring(0, 2)
-													.toUpperCase()}
-											</AvatarFallback>
-										</Avatar>
-										<span className="text-[10px] font-mono tracking-widest uppercase opacity-60">
-											{r.user?.name}
-										</span>
-										{!r.approved && (
-											<Badge
-												variant="outline"
-												className="rounded-none text-[8px] border-amber-500/50 text-amber-600 bg-amber-50/5"
-											>
-												PENDING APPROVAL
-											</Badge>
-										)}
-									</div>
-									<p className="text-xl font-serif italic tracking-tight leading-snug max-w-2xl text-muted-foreground group-hover:text-foreground transition-colors">
-										&ldquo;
-										{r.comment ||
-											"No written feedback provided."}
-										&rdquo;
-									</p>
-								</div>
-
-								<div className="hidden lg:block">
-									<StatItem
-										label="Captured"
-										value={new Date(
-											r.createdAt,
-										).toLocaleDateString(undefined, {
-											month: "short",
-											day: "numeric",
-											year: "numeric",
-										})}
-									/>
-								</div>
-
-								<Button
-									variant="ghost"
-									size="icon"
-									className="opacity-0 group-hover:opacity-100 transition-opacity"
-								>
-									<MessageSquareQuote className="h-4 w-4" />
-								</Button>
+				<ListRows>
+					{allReviews.map((r) => (
+						<ListRow key={r.id} onClick={() => setSelectedReview(r)}>
+							<div className="flex w-24 shrink-0 flex-col gap-1.5">
+								<span className="font-mono text-[13px] tabular-nums">{r.rating}/5</span>
+								<Stars rating={r.rating} />
 							</div>
-						))}
-					</div>
+
+							<div className="min-w-0 flex-1 space-y-2">
+								<p className="label truncate">{r.user?.name ?? "Customer"}</p>
+								<p className="line-clamp-2 text-[15px] leading-snug text-foreground">
+									{r.comment || "No written review."}
+								</p>
+							</div>
+
+							<div className="flex items-center justify-between gap-6 md:justify-end">
+								<span className="label tabular-nums">
+									{new Date(r.createdAt).toLocaleDateString(undefined, {
+										month: "short",
+										day: "numeric",
+										year: "numeric",
+									})}
+								</span>
+								<StatusBadge
+									status={r.approved ? "approved" : "pending"}
+									label={r.approved ? "Live" : "Pending"}
+									className="w-20 justify-center"
+								/>
+							</div>
+						</ListRow>
+					))}
+				</ListRows>
 			</ListBody>
 
 			{/* Moderation Modal */}
 			<ResponsiveModal
 				open={!!selectedReview}
 				onOpenChange={(open) => !open && setSelectedReview(undefined)}
-				title="Review Moderation"
-				description="Determine the visibility of this submission in the public storefront."
+				title="Review"
+				description="Choose whether this review shows on the product page."
 				size="xl"
 			>
 				{selectedReview && (
-					<div className="space-y-8 py-6">
-						<div className="p-8 border border-border/40 bg-muted/5 italic font-serif text-2xl text-center">
-							&ldquo;{selectedReview.comment}&rdquo;
+					<div className="space-y-8 pb-6">
+						<blockquote className="border-l-2 border-primary pl-5 font-heading text-xl leading-snug">
+							{selectedReview.comment || "No written review."}
+						</blockquote>
+
+						<div className="grid grid-cols-2 gap-px border border-border bg-border sm:grid-cols-4">
+							<Meta label="Status" className="bg-background p-4">
+								<StatusBadge
+									status={selectedReview.approved ? "approved" : "hidden"}
+									label={selectedReview.approved ? "Live" : "Hidden"}
+								/>
+							</Meta>
+							<Meta label="Rating" className="bg-background p-4">
+								{selectedReview.rating}/5
+							</Meta>
+							<Meta label="Author" className="bg-background p-4">
+								{selectedReview.user?.name ?? selectedReview.userId}
+							</Meta>
+							<Meta label="Date" className="bg-background p-4">
+								{new Date(selectedReview.createdAt).toLocaleDateString()}
+							</Meta>
 						</div>
 
-						<div className="grid grid-cols-2 gap-px bg-border/40 border border-border/40">
-							<div className="bg-background p-6 text-center">
-								<p className="text-[9px] uppercase tracking-widest text-muted-foreground mb-2">
-									Verdict
-								</p>
-								<Badge
-									variant={
-										selectedReview.approved
-											? "default"
-											: "outline"
-									}
-									className="rounded-none font-mono"
-								>
-									{selectedReview.approved
-										? "APPROVED"
-										: "HIDDEN"}
-								</Badge>
-							</div>
-							<div className="bg-background p-6 text-center">
-								<p className="text-[9px] uppercase tracking-widest text-muted-foreground mb-2">
-									Author ID
-								</p>
-								<p className="font-mono text-[10px] truncate px-4">
-									{selectedReview.userId}
-								</p>
-							</div>
-						</div>
-
-						<div className="flex flex-col gap-3 pt-6 border-t border-border/40">
-							<div className="flex flex-col sm:flex-row gap-3">
+						<div className="flex flex-col gap-3 border-t border-border pt-6">
+							<div className="flex flex-col gap-3 sm:flex-row">
 								{!selectedReview.approved ? (
 									<>
 										<Button
-											className="flex-1 rounded-none h-12 gap-2"
+											className={cn(ACTION, "flex-1")}
 											disabled={isMutating}
-											onClick={() =>
-												handleApprovalToggle(
-													selectedReview.id,
-													true,
-												)
-											}
+											onClick={() => handleApprovalToggle(selectedReview.id, true)}
 										>
-											<CheckCircle2 className="h-4 w-4" />
-											{isMutating
-												? "Processing..."
-												: "Authorize Release"}
+											<CheckCircle2 className="size-4" strokeWidth={1.5} />
+											{isMutating ? "Saving" : "Approve"}
 										</Button>
 										<Button
 											variant="outline"
-											className="flex-1 rounded-none h-12 gap-2"
+											className={cn(ACTION, "flex-1")}
 											disabled={isMutating}
-											onClick={() =>
-												handleApprovalToggle(
-													selectedReview.id,
-													false,
-												)
-											}
+											onClick={() => handleApprovalToggle(selectedReview.id, false)}
 										>
-											<XCircle className="h-4 w-4" />
-											{isMutating
-												? "Processing..."
-												: "Dismiss Submission"}
+											<XCircle className="size-4" strokeWidth={1.5} />
+											{isMutating ? "Saving" : "Keep hidden"}
 										</Button>
 									</>
 								) : (
 									<Button
 										variant="outline"
-										className="flex-1 rounded-none h-12 gap-2"
+										className={cn(ACTION, "flex-1")}
 										disabled={isMutating}
-										onClick={() =>
-											handleApprovalToggle(
-												selectedReview.id,
-												false,
-											)
-										}
+										onClick={() => handleApprovalToggle(selectedReview.id, false)}
 									>
-										<XCircle className="h-4 w-4" />
-										{isMutating
-											? "Processing..."
-											: "Retract from Public"}
+										<XCircle className="size-4" strokeWidth={1.5} />
+										{isMutating ? "Saving" : "Hide review"}
 									</Button>
 								)}
 							</div>
@@ -293,14 +213,11 @@ export function ReviewRegistry() {
 							{isAdmin && (
 								<Button
 									variant="outline"
-									className="w-full rounded-none h-12 gap-2 text-destructive hover:bg-destructive/10 border-destructive/20"
+									className={cn(ACTION, "w-full border-destructive text-destructive hover:bg-destructive/10 hover:text-destructive")}
 									disabled={isMutating}
-									onClick={() =>
-										handleDelete(selectedReview.id)
-									}
+									onClick={() => handleDelete(selectedReview.id)}
 								>
-									<Trash2 className="h-4 w-4" /> Purge Review
-									from Database
+									<Trash2 className="size-4" strokeWidth={1.5} /> Delete review
 								</Button>
 							)}
 						</div>
@@ -311,15 +228,18 @@ export function ReviewRegistry() {
 	)
 }
 
-function StatItem({ label, value }: { label: string; value: string }) {
+const ACTION = "h-12 gap-2 rounded-none font-mono text-[11px] uppercase tracking-[0.08em]"
+
+function Stars({ rating }: { rating: number }) {
 	return (
-		<div className="flex flex-col items-end min-w-32">
-			<span className="text-[9px] uppercase tracking-widest text-muted-foreground/60 mb-1">
-				{label}
-			</span>
-			<span className="text-xs font-mono tracking-tight uppercase">
-				{value}
-			</span>
-		</div>
+		<span className="flex gap-0.5" aria-hidden>
+			{Array.from({ length: 5 }, (_, i) => (
+				<Star
+					key={i}
+					className={cn("size-3", i < rating ? "fill-primary text-primary" : "text-border")}
+					strokeWidth={1.5}
+				/>
+			))}
+		</span>
 	)
 }

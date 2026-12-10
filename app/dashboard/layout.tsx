@@ -1,11 +1,7 @@
 import React from "react"
 import type { Metadata } from "next"
 import DashboardHeader from "./_components/Header"
-import {
-	SidebarInset,
-	SidebarProvider,
-	SidebarTrigger,
-} from "@/components/ui/sidebar"
+import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
 import { AppSidebar } from "@/components/app-sidebar"
 import { createMetadata } from "@/lib/metadata"
 import { SessionGate } from "@/components/dashboard/SessionGate"
@@ -27,14 +23,13 @@ export default function DashboardLayout({
 	return (
 		<SidebarProvider>
 			<AppSidebar />
-			{/* 1. Set the inset to fill the screen and hide its own overflow */}
-			<SidebarInset className="flex flex-col h-screen overflow-hidden">
-				{/* The Header stays at the top because it's a flex child */}
+			{/* The inset fills the screen; only <main> scrolls, so the header stays put. */}
+			<SidebarInset className="flex h-svh flex-col overflow-hidden">
 				<DashboardHeader />
-
-				{/* 2. main takes remaining space and handles its own scrolling */}
-				<main className="flex-1 overflow-y-auto p-4 gap-4 flex flex-col">
-					<SessionGate>{children}</SessionGate>
+				<main className="flex flex-1 flex-col overflow-y-auto">
+					<div className="page-x mx-auto flex w-full max-w-[1280px] flex-1 flex-col py-8 md:py-12">
+						<SessionGate>{children}</SessionGate>
+					</div>
 				</main>
 			</SidebarInset>
 		</SidebarProvider>

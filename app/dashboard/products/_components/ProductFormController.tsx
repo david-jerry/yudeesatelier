@@ -141,7 +141,7 @@ export function ProductActionModal({
 		<ResponsiveModal
 			open={isOpen}
 			onOpenChange={(open) => !open && handleClose()}
-			title={initialData ? "Edit Atelier Piece" : "Create New Piece"}
+			title={initialData ? "Edit product" : "Add product"}
 			size="xl"
 			formResolver={form}
 		>

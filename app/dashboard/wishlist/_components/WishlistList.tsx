@@ -3,11 +3,12 @@
 import { useQuery } from "@tanstack/react-query"
 import { getWishlist } from "@/actions/wishlist"
 import { Skeleton } from "@/components/ui/skeleton"
-import { motion, AnimatePresence } from "framer-motion"
 import { FullWishlistItem } from "@/db/models/wishlist"
+import { ListHeader } from "@/components/dashboard/ListHeader"
+import { EmptyState } from "@/components/dashboard/EmptyState"
 import { WishlistCard } from "./WishlistCard"
-import { Button } from "@/components/ui/button"
-import { Shirt } from "lucide-react"
+
+const GRID = "grid grid-cols-2 gap-x-4 gap-y-10 sm:grid-cols-3 lg:grid-cols-4 lg:gap-x-6"
 
 export function WishlistList() {
 	const { data: response, isLoading } = useQuery({
@@ -15,65 +16,39 @@ export function WishlistList() {
 		queryFn: () => getWishlist(),
 	})
 
-	if (isLoading) {
-		return (
-			<div className="grid grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-				{[...Array(4)].map((_, i) => (
-					<Skeleton
-						key={i}
-						className="aspect-3/4 w-full bg-secondary/10 rounded-none"
-					/>
-				))}
-			</div>
-		)
-	}
-
 	const items: FullWishlistItem[] = response?.data || []
 
-	if (items.length < 1) {
-		/* EMPTY STATE DESIGN */
-		return (
-			<div className="flex flex-col items-center justify-center py-40 space-y-6 animate-in fade-in zoom-in-95 duration-500">
-				<div className="relative">
-					<Shirt className="h-12 w-12 text-muted-foreground/20 stroke-[1px]" />
-					<div className="absolute inset-0 blur-2xl bg-primary/5 -z-10" />
-						</div>
-						<div className="text-center space-y-2">
-							<h3 className="text-2xl font-serif italic tracking-tight text-muted-foreground/80">
-								The archives are currently silent.
-							</h3>
-							<p className="text-[10px] uppercase tracking-[0.3em] font-mono text-muted-foreground/40">
-								Awaiting your first wishlist entry.
-							</p>
-						</div>
-					</div>
-				) 
-			}
-
 	return (
-		<div className="space-y-12">
-			<header className="flex flex-col gap-1 border-b border-primary/5 pb-6">
-				<h1 className="font-serif text-4xl tracking-tighter text-primary">
-					The Archive
-				</h1>
-				<p className="text-[10px] uppercase tracking-[0.4em] text-muted-foreground/60">
-					Personal Curation — 2026 Collection
-				</p>
-			</header>
+		<div className="space-y-10">
+			<ListHeader
+				eyebrow="Your account"
+				title="Saved"
+				description={isLoading ? "Loading" : `${items.length} ${items.length === 1 ? "piece" : "pieces"}`}
+			/>
 
-			<motion.div
-				className="grid grid-cols-1 gap-x-8 gap-y-12 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
-				layout
-			>
-				<AnimatePresence mode="popLayout">
-					{items.map((item) => (
-						<WishlistCard
-							key={item.id}
-							wishlistItem={item}
-						/>
+			{isLoading ? (
+				<div aria-busy="true" aria-label="Loading" className={GRID}>
+					{Array.from({ length: 4 }, (_, i) => (
+						<div key={i} className="space-y-3">
+							<Skeleton className="aspect-4/5 w-full rounded-none bg-muted" />
+							<Skeleton className="h-4 w-3/4 rounded-none bg-muted" />
+							<Skeleton className="h-3 w-1/3 rounded-none bg-muted" />
+						</div>
 					))}
-				</AnimatePresence>
-			</motion.div>
+				</div>
+			) : items.length < 1 ? (
+				<EmptyState
+					title="Nothing saved yet"
+					description="Tap the heart on any piece and it will wait for you here."
+					action={{ label: "Browse the shop", href: "/shop" }}
+				/>
+			) : (
+				<div className={GRID}>
+					{items.map((item) => (
+						<WishlistCard key={item.id} wishlistItem={item} />
+					))}
+				</div>
+			)}
 		</div>
 	)
 }

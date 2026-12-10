@@ -30,6 +30,10 @@ import { ListHeader } from "@/components/dashboard/ListHeader"
 import { ListBody } from "@/components/dashboard/ListBody"
 import { ListSkeleton } from "@/components/dashboard/ListSkeleton"
 import { RestrictedAccess } from "@/components/dashboard/RestrictedAccess"
+import { ListRow, ListRows } from "@/components/dashboard/ListRow"
+import { Meta } from "@/components/dashboard/Meta"
+import { StatusBadge } from "@/components/dashboard/StatusBadge"
+import { formatNaira, toKobo } from "@/lib/money"
 
 export function ProductList() {
 	const queryClient = useQueryClient()
@@ -67,10 +71,11 @@ export function ProductList() {
 	if (!isAdmin) return <RestrictedAccess />
 
 	return (
-		<div className="container mx-auto px-4 py-8 space-y-10">
+		<div className="space-y-10">
 			<ListHeader
+				eyebrow="Studio"
 				title="Products"
-				description={`${allProducts.length} pieces`}
+				description={`${allProducts.length} ${allProducts.length === 1 ? "piece" : "pieces"}`}
 				search={{
 					value: list.search,
 					onChange: list.setSearch,
@@ -79,12 +84,10 @@ export function ProductList() {
 				actions={
 					<Button
 						onClick={() => openModal()}
-						variant="outline"
-						size="icon"
-						aria-label="Add product"
-						className="h-9 w-9 rounded-none"
+						className="h-10 shrink-0 rounded-none px-4 font-mono text-[11px] uppercase tracking-[0.08em]"
 					>
-						<Plus className="h-4 w-4" />
+						<Plus className="size-3.5" strokeWidth={1.5} />
+						Add product
 					</Button>
 				}
 			/>
@@ -98,108 +101,76 @@ export function ProductList() {
 					noun: "products",
 				}}
 			>
-				<div className="grid grid-cols-1 gap-px bg-border/40 border-y border-border/40">
+				<ListRows>
 					{allProducts.map((product) => (
-						<div
-							key={product.id}
-							className="group flex flex-col sm:flex-row items-center gap-6 py-6 bg-background transition-colors hover:bg-muted/20 sm:px-4"
-						>
-							{/* Image Aspect - Leaner size */}
-							<div className="relative aspect-3/4 w-32 sm:w-24 overflow-hidden bg-secondary">
+						<ListRow key={product.id} className="flex-row items-center gap-4 md:gap-8">
+							<div className="relative aspect-4/5 w-16 shrink-0 overflow-hidden bg-muted">
 								{product.images?.[0]?.url ? (
 									<Image
 										src={product.images[0].url}
-										alt={product.name}
+										alt=""
 										fill
-										className="object-cover transition-transform duration-700 group-hover:scale-105"
+										sizes="64px"
+										className="object-cover"
 									/>
 								) : (
 									<div className="flex h-full w-full items-center justify-center">
-										<ImageIcon className="h-4 w-4 text-muted-foreground/30" />
+										<ImageIcon aria-hidden className="size-4 text-muted-foreground/50" strokeWidth={1.5} />
 									</div>
 								)}
 							</div>
 
-							{/* Info Section */}
-							<div className="flex-1 text-center sm:text-left space-y-1">
-								<h3 className="font-serif text-lg leading-none tracking-tight">
-									{product.name}
-								</h3>
-								<p className="text-[10px] font-mono uppercase text-muted-foreground tracking-tighter">
-									SKU: {product.slug}
+							<div className="min-w-0 flex-1 space-y-1.5">
+								<div className="flex items-center gap-2">
+									<h3 className="truncate font-heading text-[15px] font-medium">{product.name}</h3>
+									{product.featured && <StatusBadge status="featured" label="Featured" className="hidden h-5 sm:inline-flex" />}
+								</div>
+								<p className="label truncate">{product.slug}</p>
+								<p className="font-mono text-[12px] tabular-nums md:hidden">
+									{formatNaira(toKobo(product.basePrice))} · {product.stock} in stock
 								</p>
 							</div>
 
-							{/* Metrics - Desktop & Mobile friendly */}
-							<div className="flex items-center gap-8 px-4 sm:px-0">
-								<div className="text-center sm:text-right min-w-20">
-									<p className="text-[9px] uppercase tracking-widest text-muted-foreground mb-1">
-										Price
-									</p>
-									<p className="font-mono text-sm">
-										$
-										{Number(
-											product.basePrice,
-										).toLocaleString()}
-									</p>
-								</div>
-								<div className="text-center sm:text-right min-w-15">
-									<p className="text-[9px] uppercase tracking-widest text-muted-foreground mb-1">
-										Stock
-									</p>
-									<p
-										className={cn(
-											"text-sm font-mono",
-											product.stock < 5
-												? "text-orange-600"
-												: "text-primary",
-										)}
-									>
-										{product.stock}
-									</p>
-								</div>
-							</div>
+							<Meta label="Price" className="hidden w-28 text-right md:block">
+								{formatNaira(toKobo(product.basePrice))}
+							</Meta>
+							<Meta label="Stock" className="hidden w-20 text-right md:block">
+								<span className={cn(product.stock < 5 && "text-destructive")}>{product.stock}</span>
+							</Meta>
 
-							{/* Actions */}
-							<div className="sm:ml-4">
-								<DropdownMenu>
-									<DropdownMenuTrigger asChild>
-										<Button
-											variant="ghost"
-											size="icon"
-											className="h-8 w-8 rounded-full opacity-60 group-hover:opacity-100"
-										>
-											<MoreHorizontal className="h-4 w-4" />
-										</Button>
-									</DropdownMenuTrigger>
-									<DropdownMenuContent
-										align="end"
-										className="font-serif italic"
+							<DropdownMenu>
+								<DropdownMenuTrigger asChild>
+									<Button
+										variant="ghost"
+										size="icon"
+										aria-label={`Actions for ${product.name}`}
+										className="size-10 shrink-0 rounded-none hover:bg-accent"
 									>
-										<DropdownMenuItem
-											onClick={() => openModal(product)}
-										>
-											<Edit2 className="mr-2 h-3.5 w-3.5" />{" "}
-											Edit Piece
-										</DropdownMenuItem>
-										<DropdownMenuSeparator />
-										<DropdownMenuItem
-											className="text-destructive"
-											onClick={() =>
-												confirm(
-													"Decommission this piece?",
-												) && handleRemove(product.id)
-											}
-										>
-											<Trash2 className="mr-2 h-3.5 w-3.5" />{" "}
-											Archive
-										</DropdownMenuItem>
-									</DropdownMenuContent>
-								</DropdownMenu>
-							</div>
-						</div>
+										<MoreHorizontal className="size-4" strokeWidth={1.5} />
+									</Button>
+								</DropdownMenuTrigger>
+								<DropdownMenuContent align="end" className="min-w-44 rounded-none border-border shadow-none">
+									<DropdownMenuItem
+										onClick={() => openModal(product)}
+										className="rounded-none font-mono text-[11px] uppercase tracking-[0.08em] focus:bg-accent"
+									>
+										<Edit2 className="size-3.5" strokeWidth={1.5} /> Edit product
+									</DropdownMenuItem>
+									<DropdownMenuSeparator />
+									<DropdownMenuItem
+										className="rounded-none font-mono text-[11px] uppercase tracking-[0.08em] text-destructive focus:bg-destructive/10 focus:text-destructive"
+										onClick={() =>
+											confirm(`Delete ${product.name}? This can't be undone.`) &&
+											handleRemove(product.id)
+										}
+									>
+										<Trash2 className="size-3.5" strokeWidth={1.5} /> Delete product
+									</DropdownMenuItem>
+								</DropdownMenuContent>
+							</DropdownMenu>
+						</ListRow>
 					))}
-				</div>
+				</ListRows>
 			</ListBody>
 
 			<ProductActionModal

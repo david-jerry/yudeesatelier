@@ -6,22 +6,11 @@ import { authClient } from "@/lib/authClient"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Badge } from "@/components/ui/badge"
-import {
-	Laptop,
-	Smartphone,
-	Globe,
-	ShieldCheck,
-	ShieldAlert,
-	LogOut,
-	Key,
-	Mail,
-	Loader2,
-	Fingerprint,
-	UserCheck,
-	UserCircle,
-} from "lucide-react"
+import { Laptop, Smartphone, LogOut, Loader2 } from "lucide-react"
+import { ListHeader } from "@/components/dashboard/ListHeader"
+import { ListSkeleton } from "@/components/dashboard/ListSkeleton"
+import { SectionHeading } from "@/components/dashboard/SectionHeading"
+import { StatusBadge } from "@/components/dashboard/StatusBadge"
 import { toast } from "sonner"
 
 export default function ProfilePageComponent() {
@@ -48,7 +37,7 @@ export default function ProfilePageComponent() {
 				setSessions(sRes?.data || [])
 				setAccounts(aRes?.data || [])
 			} catch (error) {
-				console.error("Failed to fetch security archive:", error)
+				console.error("Failed to load sessions and accounts:", error)
 			} finally {
 				setIsLoadingData(false)
 			}
@@ -64,9 +53,9 @@ export default function ProfilePageComponent() {
 		setIsPending(true)
 		try {
 			await updateProfile({ name })
-			toast.success("Identity updated successfully")
+			toast.success("Profile saved")
 		} catch (error) {
-			toast.error("Failed to update archive")
+			toast.error("Couldn't save your profile")
 		} finally {
 			setIsPending(false)
 		}
@@ -76,280 +65,150 @@ export default function ProfilePageComponent() {
 		try {
 			await revokeSession(id)
 			setSessions((prev) => prev.filter((s) => s.id !== id))
-			toast.success("Security token revoked")
+			toast.success("Device signed out")
 		} catch (error) {
-			toast.error("Revocation failed")
+			toast.error("Couldn't sign that device out")
 		}
 	}
 
+	const role = isAdmin ? "Administrator" : isStaff ? "Staff" : "Customer"
+
 	return (
-		<div className="container py-12 space-y-12 animate-in fade-in slide-in-from-bottom-2 duration-500">
-			{/* Header Section */}
-			<div className="space-y-1">
-				<h1 className="text-5xl font-serif italic tracking-tighter text-primary">
-					Profile
-				</h1>
-				<p className="text-[10px] uppercase tracking-[0.4em] font-mono text-muted-foreground/60">
-					Protocol 01: Core Credentials & Active Security Sequences
-				</p>
-			</div>
+		<div className="space-y-12">
+			<ListHeader eyebrow="Your account" title="Profile" description="Your details, sign-in methods and devices" />
 
-			<div className="grid grid-cols-1 lg:grid-cols-3 gap-12">
-				{/* Left Column: Personal Info */}
-				<div className="lg:col-span-1 space-y-8">
-					<Card className="rounded-none border-border bg-card shadow-none">
-						<CardHeader className="border-b border-border bg-muted/30">
-							<CardTitle className="text-xs font-mono uppercase tracking-[0.2em] text-foreground flex items-center justify-between">
-								<div className="flex items-center gap-2">
-									<Fingerprint className="h-4 w-4" />{" "}
-									Core_Profile
-								</div>
-								{/* Verification Status Indicator */}
-								{user?.emailVerified ? (
-									<span className="text-[9px] text-emerald-500 flex items-center gap-1">
-										<ShieldCheck className="h-3 w-3" />{" "}
-										VERIFIED
-									</span>
-								) : (
-									<span className="text-[9px] text-amber-500 flex items-center gap-1">
-										<ShieldAlert className="h-3 w-3" />{" "}
-										UNVERIFIED
-									</span>
-								)}
-							</CardTitle>
-						</CardHeader>
-						<CardContent className="pt-8 space-y-6">
-							<form
-								onSubmit={handleUpdate}
-								className="space-y-6"
-							>
-								<div className="space-y-2">
-									<Label
-										htmlFor="name"
-										className="text-[10px] uppercase tracking-widest font-mono text-muted-foreground"
-									>
-										Full Name
-									</Label>
-									<Input
-										id="name"
-										value={name}
-										onChange={(e) =>
-											setName(e.target.value)
-										}
-										className="rounded-none border-input bg-background focus-visible:ring-1 focus-visible:ring-primary font-mono h-11"
-										placeholder="Enter Identity Name"
-									/>
-								</div>
-								<div className="space-y-2">
-									<Label className="text-[10px] uppercase tracking-widest font-mono text-muted-foreground">
-										Email Access
-									</Label>
-									<div className="flex items-center justify-between p-3 bg-muted/50 border border-border">
-										<div className="flex items-center gap-3 text-foreground/70 font-mono text-[11px] italic overflow-hidden">
-											<Mail className="h-3.5 w-3.5 shrink-0" />
-											<span className="truncate">
-												{user?.email}
-											</span>
-										</div>
-									</div>
-								</div>
-
-								<div className="space-y-2">
-									<Label className="text-[10px] uppercase tracking-widest font-mono text-muted-foreground">
-										Account Classification
-									</Label>
-									<div className="flex items-center gap-3 p-3 bg-background border border-border font-mono text-[10px] uppercase tracking-tighter">
-										{isAdmin ? (
-											<>
-												<ShieldCheck className="h-3.5 w-3.5 text-primary" />{" "}
-												System Administrator
-											</>
-										) : isStaff ? (
-											<>
-												<UserCheck className="h-3.5 w-3.5 text-foreground" />{" "}
-												Staff Personnel
-											</>
-										) : (
-											<>
-												<UserCircle className="h-3.5 w-3.5 text-muted-foreground" />{" "}
-												Standard User
-											</>
-										)}
-									</div>
-								</div>
-
-								<Button
-									type="submit"
-									disabled={isPending || name === user?.name}
-									className="w-full rounded-none font-mono text-[11px] uppercase tracking-[0.2em] h-12 transition-all"
-								>
-									{isPending ? (
-										<Loader2 className="h-4 w-4 animate-spin" />
-									) : (
-										"Commit_Changes"
-									)}
-								</Button>
-							</form>
-						</CardContent>
-					</Card>
-
-					{/* Permissions Badges */}
-					<div className="p-6 border border-dashed border-border flex flex-wrap gap-2 bg-muted/20">
-						{isAdmin && (
-							<Badge className="rounded-none bg-foreground text-background font-mono text-[9px] uppercase px-2 py-1 hover:bg-foreground">
-								Root_Admin
-							</Badge>
-						)}
-						{isStaff && (
-							<Badge
-								variant="outline"
-								className="rounded-none font-mono text-[9px] uppercase border-foreground text-foreground px-2 py-1"
-							>
-								Staff_Access
-							</Badge>
-						)}
-						{!isAdmin && !isStaff && (
-							<Badge
-								variant="outline"
-								className="rounded-none font-mono text-[9px] uppercase border-border text-muted-foreground px-2 py-1"
-							>
-								Basic_Node
-							</Badge>
-						)}
-						{user?.emailVerified && (
-							<Badge
-								variant="secondary"
-								className="rounded-none font-mono text-[9px] uppercase px-2 py-1 flex items-center gap-1 border border-border"
-							>
-								<ShieldCheck className="h-3 w-3" />{" "}
-								Verified_Node
-							</Badge>
-						)}
-					</div>
-				</div>
-
-				{/* Right Column: Security & Connected Accounts */}
-				<div className="lg:col-span-2 space-y-12">
-					{/* Linked Accounts */}
-					<section className="space-y-6">
-						<div className="flex items-center gap-3 text-xs font-mono uppercase tracking-[0.3em] text-muted-foreground">
-							<Key className="h-4 w-4" />
-							<span>Linked_Auth_Providers</span>
+			<div className="grid grid-cols-1 gap-12 lg:grid-cols-12">
+				{/* Details */}
+				<section className="space-y-6 lg:col-span-5">
+					<SectionHeading
+						title="Details"
+						action={
+							<StatusBadge
+								status={user?.emailVerified ? "approved" : "pending"}
+								label={user?.emailVerified ? "Verified" : "Not verified"}
+							/>
+						}
+					/>
+					<form onSubmit={handleUpdate} className="space-y-6">
+						<div className="space-y-2">
+							<Label htmlFor="name" className={LABEL}>
+								Full name
+							</Label>
+							<Input
+								id="name"
+								value={name}
+								onChange={(e) => setName(e.target.value)}
+								autoComplete="name"
+								className="h-11 rounded-none border-input bg-transparent shadow-none focus-visible:border-primary focus-visible:ring-0 dark:bg-transparent"
+								placeholder="Your name"
+							/>
 						</div>
+
+						<div className="space-y-2">
+							<p className={LABEL}>Email</p>
+							<p className="flex h-11 items-center truncate border border-border bg-muted/50 px-3 font-mono text-[13px] text-muted-foreground">
+								{user?.email}
+							</p>
+						</div>
+
+						<div className="space-y-2">
+							<p className={LABEL}>Account type</p>
+							<p className="flex h-11 items-center gap-3 border border-border px-3 text-[14px]">
+								<StatusBadge status={isAdmin || isStaff ? "staff" : "customer"} label={role} />
+							</p>
+						</div>
+
+						<Button
+							type="submit"
+							disabled={isPending || name === user?.name}
+							className="h-13 w-full rounded-none font-mono text-[12px] uppercase tracking-[0.12em]"
+						>
+							{isPending ? <Loader2 className="size-4 animate-spin" aria-label="Saving" /> : "Save changes"}
+						</Button>
+					</form>
+				</section>
+
+				<div className="space-y-12 lg:col-span-7">
+					{/* Linked Accounts */}
+					<section className="space-y-4">
+						<SectionHeading title="Sign-in methods" />
 						{isLoadingData ? (
-							<div className="h-24 flex items-center justify-center border border-dashed border-border bg-muted/10">
-								<Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-							</div>
+							<ListSkeleton rows={1} />
+						) : accounts.length === 0 ? (
+							<p className="text-sm text-muted-foreground">No sign-in methods found.</p>
 						) : (
-							<div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+							<ul>
 								{accounts.map((acc) => (
-									<div
-										key={acc.id}
-										className="flex items-center justify-between p-5 border border-border bg-card hover:border-primary transition-all group"
-									>
+									<li key={acc.id} className="flex items-center justify-between gap-4 border-b border-border py-4">
 										<div className="flex items-center gap-4">
-											<div className="h-10 w-10 bg-muted flex items-center justify-center font-mono text-xs uppercase group-hover:bg-primary group-hover:text-primary-foreground transition-colors">
+											<span className="grid size-10 place-items-center border border-border font-mono text-[11px] uppercase">
 												{acc.providerId.substring(0, 2)}
-											</div>
-											<div>
-												<p className="text-xs font-bold uppercase tracking-tight text-foreground">
-													{acc.providerId}
+											</span>
+											<div className="space-y-1.5">
+												<p className="font-heading text-[15px] font-medium capitalize">
+													{acc.providerId === "credential" ? "Email and password" : acc.providerId}
 												</p>
-												<p className="text-[10px] text-muted-foreground font-mono mt-1">
-													Archive Date:{" "}
-													{new Date(
-														acc.createdAt,
-													).toLocaleDateString()}
-												</p>
+												<p className="label">Added {new Date(acc.createdAt).toLocaleDateString()}</p>
 											</div>
 										</div>
-										<Badge
-											variant="outline"
-											className="text-[9px] uppercase font-mono border-border text-muted-foreground"
-										>
-											Active
-										</Badge>
-									</div>
+										<StatusBadge status="approved" label="Active" />
+									</li>
 								))}
-							</div>
+							</ul>
 						)}
 					</section>
 
 					{/* Active Sessions */}
-					<section className="space-y-6">
-						<div className="flex items-center gap-3 text-xs font-mono uppercase tracking-[0.3em] text-muted-foreground">
-							<Globe className="h-4 w-4" />
-							<span>Live_Security_Sessions</span>
-						</div>
-						<div className="border border-border bg-card overflow-hidden rounded-none">
-							{isLoadingData ? (
-								<div className="p-12 flex justify-center">
-									<Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-								</div>
-							) : (
-								<div className="divide-y divide-border">
-									{sessions.map((sess) => {
-										const isCurrent =
-											sess.id === sessionData?.session.id
-										return (
-											<div
-												key={sess.id}
-												className="p-5 flex items-center justify-between group hover:bg-muted/30 transition-colors"
-											>
-												<div className="flex items-center gap-5">
-													<div className="p-3 bg-muted border border-border text-foreground group-hover:bg-background transition-colors">
-														{sess.userAgent
-															?.toLowerCase()
-															.includes(
-																"mobile",
-															) ? (
-															<Smartphone className="h-4 w-4" />
-														) : (
-															<Laptop className="h-4 w-4" />
-														)}
+					<section className="space-y-4">
+						<SectionHeading title="Signed-in devices" />
+						{isLoadingData ? (
+							<ListSkeleton rows={2} />
+						) : (
+							<ul>
+								{sessions.map((sess) => {
+									const isCurrent = sess.id === sessionData?.session.id
+									const isMobileDevice = sess.userAgent?.toLowerCase().includes("mobile")
+									return (
+										<li key={sess.id} className="flex items-center justify-between gap-4 border-b border-border py-4">
+											<div className="flex min-w-0 items-center gap-4">
+												<span className="grid size-10 shrink-0 place-items-center border border-border">
+													{isMobileDevice ? (
+														<Smartphone aria-hidden className="size-4" strokeWidth={1.5} />
+													) : (
+														<Laptop aria-hidden className="size-4" strokeWidth={1.5} />
+													)}
+												</span>
+												<div className="min-w-0 space-y-1.5">
+													<div className="flex items-center gap-2">
+														<p className="font-mono text-[13px]">{sess.ipAddress || "Unknown IP"}</p>
+														{isCurrent && <StatusBadge status="approved" label="This device" className="h-5" />}
 													</div>
-													<div>
-														<div className="flex items-center gap-2">
-															<p className="text-xs font-mono font-bold text-foreground">
-																{sess.ipAddress ||
-																	"0.0.0.0"}
-															</p>
-															{isCurrent && (
-																<span className="text-[9px] font-mono text-primary bg-primary/10 px-1.5 py-0.5 border border-primary/20">
-																	LOCAL_NODE
-																</span>
-															)}
-														</div>
-														<p className="text-[10px] text-muted-foreground uppercase tracking-widest mt-1.5 max-w-md truncate font-mono">
-															{sess.userAgent ||
-																"Generic User Agent"}
-														</p>
-													</div>
+													<p className="max-w-md truncate text-[12px] text-muted-foreground">
+														{sess.userAgent || "Unknown browser"}
+													</p>
 												</div>
-												{!isCurrent && (
-													<Button
-														variant="ghost"
-														size="sm"
-														onClick={() =>
-															handleRevoke(
-																sess.id,
-															)
-														}
-														className="h-9 rounded-none font-mono text-[10px] hover:bg-destructive hover:text-destructive-foreground border border-transparent hover:border-destructive transition-all"
-													>
-														<LogOut className="h-3.5 w-3.5 mr-2" />
-														TERMINATE
-													</Button>
-												)}
 											</div>
-										)
-									})}
-								</div>
-							)}
-						</div>
+											{!isCurrent && (
+												<Button
+													variant="ghost"
+													size="sm"
+													onClick={() => handleRevoke(sess.id)}
+													className="h-9 shrink-0 rounded-none font-mono text-[10px] uppercase tracking-[0.08em] text-destructive hover:bg-destructive/10 hover:text-destructive"
+												>
+													<LogOut className="size-3.5" strokeWidth={1.5} />
+													Sign out
+												</Button>
+											)}
+										</li>
+									)
+								})}
+							</ul>
+						)}
 					</section>
 				</div>
 			</div>
 		</div>
 	)
 }
+
+const LABEL = "font-mono text-[11px] font-normal uppercase tracking-[0.08em] text-muted-foreground"

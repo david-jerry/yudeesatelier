@@ -1,19 +1,14 @@
-/* eslint-disable react/no-unescaped-entities */
 "use client"
 
 import * as React from "react"
 import { useRouter, useSearchParams, usePathname } from "next/navigation"
-import { Search, Terminal, X, Command } from "lucide-react"
+import { Search, X } from "lucide-react"
 import { Label } from "@/components/ui/label"
-import {
-	SidebarGroup,
-	SidebarGroupContent,
-	SidebarInput,
-} from "@/components/ui/sidebar"
+import { SidebarInput } from "@/components/ui/sidebar"
 import { useAuth } from "@/hooks/useAuth"
-import { cn } from "@/lib/utils"
 
-export function SearchForm({ ...props }: React.ComponentProps<"form">) {
+/** Sidebar search: admins search products, everyone else their saved pieces. Ctrl/Cmd+K focuses it. */
+export function SearchForm(props: React.ComponentProps<"form">) {
 	const router = useRouter()
 	const pathname = usePathname()
 	const searchParams = useSearchParams()
@@ -39,9 +34,7 @@ export function SearchForm({ ...props }: React.ComponentProps<"form">) {
 			if (query) params.set("q", query)
 			else params.delete("q")
 
-			const targetPath = isAdmin
-				? "/dashboard/products"
-				: "/dashboard/wishlist"
+			const targetPath = isAdmin ? "/dashboard/products" : "/dashboard/wishlist"
 			if (query || pathname === targetPath) {
 				router.push(`${targetPath}?${params.toString()}`)
 			}
@@ -49,78 +42,38 @@ export function SearchForm({ ...props }: React.ComponentProps<"form">) {
 		return () => clearTimeout(timeout)
 	}, [query, isAdmin, router, pathname, searchParams])
 
+	const placeholder = isAdmin ? "Search products" : "Search saved"
+
 	return (
-		<form
-			{...props}
-			onSubmit={(e) => e.preventDefault()}
-			className="px-3 py-4"
-		>
-			<SidebarGroup className="p-0">
-				<SidebarGroupContent className="relative group">
-					<Label
-						htmlFor="search"
-						className="sr-only"
+		<form {...props} onSubmit={(e) => e.preventDefault()} className="px-5 py-3">
+			<Label htmlFor="dashboard-search" className="sr-only">
+				{placeholder}
+			</Label>
+			<div className="flex items-center gap-2 border-b border-input transition-colors focus-within:border-primary">
+				<Search aria-hidden className="size-3.5 shrink-0 text-muted-foreground" strokeWidth={1.5} />
+				<SidebarInput
+					ref={inputRef}
+					id="dashboard-search"
+					value={query}
+					onChange={(e) => setQuery(e.target.value)}
+					placeholder={placeholder}
+					className="h-9 rounded-none border-none bg-transparent! p-0 font-mono text-[12px] shadow-none placeholder:text-[11px] placeholder:uppercase placeholder:tracking-[0.08em] placeholder:text-muted-foreground focus-visible:ring-0"
+				/>
+				{query ? (
+					<button
+						type="button"
+						onClick={() => setQuery("")}
+						aria-label="Clear search"
+						className="grid size-6 place-items-center text-muted-foreground transition-colors hover:text-foreground"
 					>
-						Query
-					</Label>
-
-					{/* Ultra-Lean Input Track */}
-					<div className="relative flex items-center border-b border-border/30 group-focus-within:border-primary/60 transition-colors duration-500">
-						{/* Status Beacon */}
-						<div
-							className={cn(
-								"size-1 mr-3 transition-all duration-700",
-								query
-									? "bg-primary shadow-[0_0_8px_rgba(var(--primary),0.6)]"
-									: "bg-muted-foreground/20",
-							)}
-						/>
-
-						<SidebarInput
-							ref={inputRef}
-							id="search"
-							value={query}
-							onChange={(e) => setQuery(e.target.value)}
-							placeholder="SEARCH ARCHIVE"
-							className="h-8 placeholder:text-[8px]! border-none bg-transparent! p-0 uppercase text-[9px] tracking-[0.25em] font-medium placeholder:text-muted-foreground/20 focus-visible:ring-0 focus-visible:ring-offset-0"
-						/>
-
-						{/* Interactive Elements */}
-						<div className="flex items-center gap-2">
-							{query ? (
-								<button
-									type="button"
-									onClick={() => setQuery("")}
-									className="text-muted-foreground hover:text-primary transition-colors"
-								>
-									<X className="size-3" />
-								</button>
-							) : (
-								<div className="flex items-center gap-0.5 opacity-20 group-focus-within:opacity-0 transition-opacity pointer-events-none">
-									<Command className="size-2" />
-									<span className="text-[8px] font-bold">
-										K
-									</span>
-								</div>
-							)}
-						</div>
-					</div>
-
-					{/* Stealth Metadata - Slides up only on focus */}
-					<div className="flex justify-between items-center mt-1.5 px-0.5 h-2 overflow-hidden pointer-events-none">
-						<div className="flex items-center gap-1.5 opacity-0 group-focus-within:opacity-100 translate-y-2 group-focus-within:translate-y-0 transition-all duration-300">
-							<span className="text-[6px] uppercase tracking-[0.2em] text-primary/50 font-black">
-								{isAdmin
-									? "INDEX: PRODUCTS"
-									: "INDEX: WISHLIST"}
-							</span>
-						</div>
-						<span className="text-[6px] uppercase tracking-[0.2em] text-muted-foreground/20 font-bold opacity-0 group-focus-within:opacity-100 transition-opacity">
-							{isAdmin ? "ROOT_LVL_03" : "USER_LVL_01"}
-						</span>
-					</div>
-				</SidebarGroupContent>
-			</SidebarGroup>
+						<X className="size-3.5" strokeWidth={1.5} />
+					</button>
+				) : (
+					<kbd aria-hidden className="font-mono text-[10px] tracking-[0.08em] text-muted-foreground">
+						⌘K
+					</kbd>
+				)}
+			</div>
 		</form>
 	)
 }

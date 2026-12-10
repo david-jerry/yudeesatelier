@@ -1,10 +1,10 @@
 import React from "react"
-import { RequestRegistry } from "./RequestList"
+import { RequestsList } from "./RequestList"
 
 export default function RequestsPage() {
 	return (
 		<>
-			<RequestRegistry />
+			<RequestsList />
 		</>
 	)
 }
