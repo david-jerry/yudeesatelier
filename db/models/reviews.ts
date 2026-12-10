@@ -3,7 +3,6 @@ import { relations } from "drizzle-orm";
 import { abstract } from "../helpers/abstract";
 import { createInsertSchema, createUpdateSchema } from "drizzle-zod"
 import z from "zod";
-import { product } from "./product";
 import { User, user } from "./user";
 
 export const review = pgTable(

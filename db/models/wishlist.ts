@@ -1,4 +1,4 @@
-import { index, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import { index, pgTable, text, uniqueIndex } from "drizzle-orm/pg-core";
 import { relations } from "drizzle-orm";
 import { abstract } from "../helpers/abstract";
 import { createInsertSchema, createUpdateSchema } from "drizzle-zod"
@@ -19,6 +19,7 @@ export const wishlist = pgTable(
         index("wishlist_created_at_idx").on(table.createdAt),
         index("wishlist_user_id_idx").on(table.userId),
         index("wishlist_product_id_idx").on(table.productId),
+        uniqueIndex("wishlist_user_product_uniq").on(table.userId, table.productId),
     ]
 );
 

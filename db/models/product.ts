@@ -1,9 +1,9 @@
-import { index, numeric, pgTable, text, boolean, timestamp, pgEnum } from "drizzle-orm/pg-core";
+import { check, index, integer, numeric, pgTable, text, boolean, timestamp, pgEnum } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import { relations } from "drizzle-orm";
 import { abstract } from "../helpers/abstract";
 import { createInsertSchema, createUpdateSchema } from "drizzle-zod"
 import z from "zod";
-import { review } from "./reviews";
 import { wishlist } from "./wishlist";
 
 export const productSizeVariantEnum = pgEnum("product_size_variant_enum", ["XS", "S", "M", "L", "XL", "XXL", "OS"]);
@@ -33,7 +33,8 @@ export const product = pgTable(
         slug: text("slug").notNull().unique(),
         description: text("description"),
         basePrice: numeric("base_price", { precision: 10, scale: 2 }).notNull().default("0.00"),
-        quantity: numeric("quantity").notNull().default("1"),
+        /** Units on hand. Only ever changed with guarded updates (stock >= n). */
+        stock: integer("stock").notNull().default(1),
         featured: boolean("featured").notNull().default(false),
         tagId: text("tag_id").references(() => tag.slug, { onDelete: "set null" }),
         ...abstract,
@@ -42,6 +43,8 @@ export const product = pgTable(
         index("product_created_at_idx").on(table.createdAt),
         index("product_name_idx").on(table.name),
         index("product_slug_idx").on(table.slug),
+        index("product_tag_id_idx").on(table.tagId),
+        check("product_stock_non_negative", sql`${table.stock} >= 0`),
     ]
 );
 
@@ -166,6 +169,7 @@ export const productInsertSchema = createInsertSchema(product, {
     description: z.string().optional(),
     featured: z.boolean().optional(),
     basePrice: z.string().regex(/^\d+(\.\d{1,2})?$/),
+    stock: z.coerce.number<number>().int().min(0).max(100_000),
     tagId: z.string().min(1).optional(),
 });
 
@@ -177,7 +181,8 @@ export const productUpdateSchema = createUpdateSchema(product, {
     description: z.string().optional(),
     basePrice: z.string().regex(/^\d+(\.\d{1,2})?$/).optional(),
     featured: z.boolean().optional(),
-    tag: z.string().min(1).optional(),
+    stock: z.coerce.number<number>().int().min(0).max(100_000).optional(),
+    tagId: z.string().min(1).optional(),
 });
 
 export type ProductUpdateValues = z.infer<typeof productUpdateSchema>;

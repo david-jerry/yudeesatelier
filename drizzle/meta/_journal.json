@@ -5,8 +5,22 @@
     {
       "idx": 0,
       "version": "7",
-      "when": 1772656108440,
-      "tag": "0000_lively_corsair",
+      "when": 1796912203345,
+      "tag": "0000_baseline",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796912249706,
+      "tag": "0001_orders_idempotency_stock",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796912544349,
+      "tag": "0002_order_items_restrict",
       "breakpoints": true
     }
   ]
