@@ -1,6 +1,6 @@
 import { serve } from "inngest/next";
 import { inngest } from "@/inngest/client";
-import { sendBulkEmailInngest, sendEmailInngest, dynamicCloudinaryUpload, deleteCloudinaryAssets } from "@/inngest/functions";
+import { sendBulkEmailInngest, sendEmailInngest, dynamicCloudinaryUpload, deleteCloudinaryAssets, releaseExpiredOrdersCron } from "@/inngest/functions";
 
 
 // Create an API that serves zero functions
@@ -12,6 +12,7 @@ export const { GET, POST, PUT } = serve({
         sendBulkEmailInngest,
         dynamicCloudinaryUpload,
         deleteCloudinaryAssets,
+        releaseExpiredOrdersCron,
     ],
     streaming: "allow"
 });

@@ -10,7 +10,7 @@ import { Loader2, Plus, Activity, Layers, Search } from "lucide-react"
 import { useAuth } from "@/hooks/useAuth"
 import { Input } from "@/components/ui/input"
 
-const STATUS_FILTERS = ["all", "pending", "shipped", "delivered", "cancelled"]
+const STATUS_FILTERS = ["all", "pending", "paid", "processing", "shipped", "delivered", "cancelled", "failed"]
 
 export default function OrderListPage() {
 	const { isAdmin } = useAuth() // Replace with actual admin check logic

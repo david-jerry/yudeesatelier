@@ -178,12 +178,10 @@ export function OrderItemCard({ order, isAdmin = false }: OrderItemCardProps) {
 										Administrative_Override
 									</div>
 									<div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-										{[
-											"pending",
-											"processing",
-											"shipped",
-											"delivered",
-										].map((status) => (
+										{(isPaid
+											? ["processing", "shipped", "delivered"]
+											: ["cancelled"]
+										).map((status) => (
 											<button
 												key={status}
 												disabled={isPending}

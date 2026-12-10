@@ -6,6 +6,8 @@ import { v2 as cloudinary } from "cloudinary";
 import { eq, inArray } from "drizzle-orm";
 import db from "@/db";
 import * as schemas from "@/db/models";
+import { cacheManager } from "@/lib/redis";
+import { releaseExpiredOrders } from "@/db/services/checkout";
 
 cloudinary.config({
     cloud_name: config.CLOUDINARY_NAME,
@@ -189,7 +191,8 @@ export const dynamicCloudinaryUpload = inngest.createFunction(
                     [linkColumn]: linkId,
                 }));
 
-                await db.insert(table).values(rowsToInsert);
+                // urlId is unique, so a retried step can't insert the same image twice.
+                await db.insert(table).values(rowsToInsert).onConflictDoNothing();
             } else {
                 const updateData = {
                     ...uploadResults[0],
@@ -201,6 +204,15 @@ export const dynamicCloudinaryUpload = inngest.createFunction(
                     .set(updateData)
                     .where(eq(table[linkColumn], linkId));
             }
+        });
+
+        // New images must show up on the storefront straight away.
+        await step.run("invalidate-caches", async () => {
+            await Promise.all(
+                ["products_list", "storefront", "featured_products", "admin_products", `product:${linkId}`].map((tag) =>
+                    cacheManager.invalidateByTag(tag),
+                ),
+            );
         });
 
         console.info(`Successfully processed ${files.length} files for ${targetTable} linked to ${linkId}`);
@@ -261,4 +273,14 @@ export const deleteCloudinaryAssets = inngest.createFunction(
             deletedCount: publicIds.length,
         };
     }
+);
+
+/**
+ * Every 10 minutes: release stock held by unpaid orders older than 30 minutes. Each one is
+ * re-checked with Paystack first, so a payment whose webhook went missing is still honoured.
+ */
+export const releaseExpiredOrdersCron = inngest.createFunction(
+    { id: "release-expired-orders", retries: 1, concurrency: { limit: 1 } },
+    { cron: "*/10 * * * *" },
+    async ({ step }) => step.run("release", () => releaseExpiredOrders()),
 );
