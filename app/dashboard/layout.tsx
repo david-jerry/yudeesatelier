@@ -8,6 +8,7 @@ import {
 } from "@/components/ui/sidebar"
 import { AppSidebar } from "@/components/app-sidebar"
 import { createMetadata } from "@/lib/metadata"
+import { SessionGate } from "@/components/dashboard/SessionGate"
 
 export const metadata: Metadata = createMetadata({
 	title: "Dashboard - Yudees Atelier",
@@ -33,7 +34,7 @@ export default function DashboardLayout({
 
 				{/* 2. main takes remaining space and handles its own scrolling */}
 				<main className="flex-1 overflow-y-auto p-4 gap-4 flex flex-col">
-					{children}
+					<SessionGate>{children}</SessionGate>
 				</main>
 			</SidebarInset>
 		</SidebarProvider>

@@ -1,68 +1,43 @@
 "use client"
 
-import { ReactNode, useMemo } from "react"
-import { Loader2 } from "lucide-react"
-import { useAuthStore } from "@/hooks/useZustand"
-import type { User } from "@/db/models/user"
-import { authClient } from "@/lib/authClient"
+import { type ReactNode, useEffect } from "react"
 import { toast } from "sonner"
+import type { User } from "@/db/models/user"
+import { useAuthStore } from "@/hooks/useZustand"
+import { authClient } from "@/lib/authClient"
 
-interface AuthProviderProps {
-	children: ReactNode
-}
+/**
+ * Mirrors the better-auth session into the auth store. It never blocks rendering:
+ * public pages must reach the browser (and crawlers) as full HTML. Signed-in areas wait
+ * for the session with <SessionGate>; the proxy already keeps signed-out visitors out of
+ * /dashboard, and every server action checks the session itself.
+ */
+export function AuthProvider({ children }: { children: ReactNode }) {
+	const setUser = useAuthStore((state) => state.setUser)
+	const { data, isPending } = authClient.useSession()
+	const sessionUser = (data?.user as User | undefined) ?? null
 
-export function AuthProvider({ children }: AuthProviderProps) {
-	const { setUser, isInitialized, setInitialized } = useAuthStore()
-	const { data, isPending, error, isRefetching } = authClient.useSession()
-
-	const initialUser = data?.user as User | null
-
-	/**
-	 * useMemo handles the synchronous sync from Server -> Client Store.
-	 * This runs during the render cycle, ensuring no "empty store" frames.
-	 */
-	useMemo(() => {
-		try {
-			// We only sync if the store isn't already initialized to avoid redundant writes
-			if (typeof window !== "undefined") {
-				if (initialUser?.isBanned) {
-					authClient.signOut() // Immediate sign-out if user is banned
-					toast.info("Your account has been banned. Logging out.")
-				}
-				setInitialized(true)
-				setUser(
-					initialUser
-						? {
-								...initialUser,
-								image: initialUser.image ?? null,
-                                imagePublicId: initialUser.imagePublicId ?? null,
-								subscribed: initialUser.subscribed ?? null,
-                                isAdmin: initialUser.isAdmin ?? null,
-                                isStaff: initialUser.isStaff ?? null,
-							}
-						: null,
-				)
-			}
-		} catch (error) {
-			// Using console.error for logging
-			console.error("Critical Auth Sync Error during useMemo:", { error })
+	useEffect(() => {
+		if (isPending) return
+		if (sessionUser?.isBanned) {
+			toast.info("Your account has been suspended, so you've been signed out.")
+			void authClient.signOut()
+			setUser(null)
+			return
 		}
-		// Dependencies are stable: setUser and setInitialized are memoized by Zustand
-	}, [initialUser, setUser, setInitialized])
-
-	// 2. Loading State (Only if sync fails or is delayed)
-	if (!isInitialized || isPending || isRefetching) {
-		return (
-			<div className="fixed inset-0 z-50 flex items-center justify-center bg-background">
-				<div className="flex flex-col items-center gap-4">
-					<Loader2 className="h-10 w-10 animate-spin text-primary" />
-					<p className="text-sm text-muted-foreground animate-pulse">
-						Authenticating...
-					</p>
-				</div>
-			</div>
+		setUser(
+			sessionUser
+				? {
+						...sessionUser,
+						image: sessionUser.image ?? null,
+						imagePublicId: sessionUser.imagePublicId ?? null,
+						subscribed: sessionUser.subscribed ?? null,
+						isAdmin: sessionUser.isAdmin ?? null,
+						isStaff: sessionUser.isStaff ?? null,
+					}
+				: null,
 		)
-	}
+	}, [isPending, sessionUser, setUser])
 
 	return <>{children}</>
 }
