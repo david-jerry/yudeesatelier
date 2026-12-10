@@ -147,7 +147,8 @@ export const useAuth = () => {
         return {
             isSuperUser: !!(user?.isAdmin && user?.isStaff),
             isAdmin: !!user?.isAdmin,
-            isStaff: !!user?.isStaff,
+            // Admins can do everything staff can, matching requireStaff() on the server.
+            isStaff: !!(user?.isStaff || user?.isAdmin),
         }
     }, [user?.isAdmin, user?.isStaff])
 

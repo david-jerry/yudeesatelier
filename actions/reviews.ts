@@ -7,7 +7,7 @@ import db from "@/db"
 import { review, type FullReview } from "@/db/models/reviews"
 import { user } from "@/db/models/user"
 import { cacheManager } from "@/lib/redis"
-import { requireAdmin, requireStaff, requireUser, toErrorResponse } from "@/lib/session"
+import { requireStaff, requireUser, toErrorResponse } from "@/lib/session"
 import { recordIdSchema } from "@/lib/validation/dashboard"
 import type { APIResponse, PaginatedAPIResponse } from "@/types/api"
 
@@ -112,9 +112,10 @@ export async function deleteReview(reviewId: string): Promise<APIResponse<null>>
     }
 }
 
+/** Staff: moderation (approve or hide). Same rule as the Reviews page and deleteReview. */
 async function setApproval(reviewId: string, approved: boolean): Promise<APIResponse<null>> {
     try {
-        await requireAdmin()
+        await requireStaff()
         const updated = await db
             .update(review)
             .set({ approved, updatedAt: new Date() })

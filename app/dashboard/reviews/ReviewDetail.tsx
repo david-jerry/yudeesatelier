@@ -25,7 +25,7 @@ const BACK = { href: "/dashboard/reviews", label: "Reviews" }
 export function ReviewDetail({ id }: { id: string }) {
 	const router = useRouter()
 	const queryClient = useQueryClient()
-	const { isStaff, isAdmin } = useAuth()
+	const { isStaff } = useAuth()
 
 	const { data: review, isPending, error } = useQuery({
 		queryKey: queryKeys.dashboard.reviews.detail(id),
@@ -127,7 +127,7 @@ export function ReviewDetail({ id }: { id: string }) {
 					</Button>
 				</div>
 
-				{isAdmin && (
+				{isStaff && (
 					<Button
 						variant="outline"
 						className={cn(ACTION, "w-full border-destructive text-destructive hover:bg-destructive/10 hover:text-destructive")}
