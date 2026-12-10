@@ -3,6 +3,7 @@
 import { updateUserBanStatus, updateUserStaffStatus } from "@/actions/auth"
 import { useAuthStore } from "@/hooks/useZustand"
 import { authClient } from "@/lib/authClient"
+import { queryKeys } from "@/lib/query-keys"
 import { useQueryClient } from "@tanstack/react-query"
 import { useRouter } from "next/navigation"
 import { useMemo, useCallback } from "react"
@@ -93,7 +94,7 @@ export const useAuth = () => {
         if (res.success && res.data) {
             toast.success(res.message);
             // Invalidate the cache to refresh the User Registry table
-            queryClient.invalidateQueries({ queryKey: ["admin_users"] });
+            queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.users.all });
             router.refresh() // Refresh to trigger client-side role logic (e.g., access changes)
         } else {
             toast.error(res.message || "Failed to update staff status");
@@ -111,7 +112,7 @@ export const useAuth = () => {
 
         if (res.success && res.data) {
             toast.success(res.message);
-            queryClient.invalidateQueries({ queryKey: ["admin_users"] });
+            queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.users.all });
             router.refresh() // Refresh to trigger client-side ban logic (e.g., auto-logout)
         } else {
             toast.error(res.message || "Failed to update ban status");
@@ -129,7 +130,7 @@ export const useAuth = () => {
                 onSuccess: () => {
                     toast.success("Session terminated")
                     // Invalidate the admin users list to reflect the change
-                    queryClient.invalidateQueries({ queryKey: ["admin_users"] })
+                    queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.users.all })
                 },
                 onError: (ctx) => {
                     toast.error(ctx.error.message || "Failed to revoke session")

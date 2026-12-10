@@ -1,53 +1,32 @@
 "use client"
 
 import * as React from "react"
-import { useInfiniteQuery } from "@tanstack/react-query"
-import {
-	Search,
-	Loader2,
-	ShieldCheck,
-	UserCog,
-	Ban,
-	ArrowDown,
-	ChevronLeft,
-	ShieldAlert,
-	Users,
-} from "lucide-react"
+import { ShieldCheck, UserCog } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { getUsers } from "@/actions/auth"
-import { useDebounce } from "@/hooks/use-debounce"
+import { getUsers, type AdminUserRow } from "@/actions/auth"
 import { ResponsiveModal } from "@/components/common/ResponsiveModal"
 import { useAuth } from "@/hooks/useAuth"
+import { useDashboardList } from "@/hooks/useDashboardList"
+import { queryKeys } from "@/lib/query-keys"
 import { Badge } from "@/components/ui/badge"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
-import Link from "next/link"
-import UserRegistrySkeleton from "./UserRegistryLoading"
+import { ListHeader } from "@/components/dashboard/ListHeader"
+import { ListBody } from "@/components/dashboard/ListBody"
+import { ListSkeleton } from "@/components/dashboard/ListSkeleton"
+import { RestrictedAccess } from "@/components/dashboard/RestrictedAccess"
 
 export function UserRegistry() {
-	const [searchTerm, setSearchTerm] = React.useState("")
-	const debouncedSearch = useDebounce(searchTerm, 500)
-	const [selectedUser, setSelectedUser] = React.useState<any | undefined>(
-		undefined,
-	)
+	const [selectedUser, setSelectedUser] = React.useState<
+		AdminUserRow | undefined
+	>(undefined)
 	const { isAdmin, revokeSession, toggleStaffStatus, toggleBanStatus } =
 		useAuth()
 
-	const { data, fetchNextPage, hasNextPage, isFetchingNextPage, isLoading } =
-		useInfiniteQuery({
-			queryKey: ["admin_users", debouncedSearch],
-			queryFn: ({ pageParam }) =>
-				getUsers({
-					cursor: pageParam as string,
-					search: debouncedSearch,
-				}),
-			initialPageParam: undefined as string | undefined,
-			getNextPageParam: (lastPage) =>
-				lastPage.data?.pagination.nextCursor,
-		})
-
-	const allUsers =
-		data?.pages.flatMap((page) => page.data?.records ?? []) ?? []
+	const list = useDashboardList({
+		queryKey: queryKeys.dashboard.users.list,
+		fetchPage: getUsers,
+	})
+	const allUsers = list.items
 
 	// Helper for Avatar Fallback text
 	const getInitials = (name: string) => {
@@ -59,182 +38,94 @@ export function UserRegistry() {
 			.substring(0, 2)
 	}
 
-	if (!isAdmin) {
-		return (
-			<div className="container mx-auto px-6 py-40 flex flex-col items-center justify-center space-y-6 text-center">
-				<div className="relative">
-					<ShieldAlert className="h-16 w-16 text-destructive/40 stroke-[1px]" />
-					<div className="absolute inset-0 blur-2xl bg-destructive/10 -z-10" />
-				</div>
-				<div className="space-y-2">
-					<h2 className="text-4xl font-serif italic tracking-tighter">
-						Restricted Access
-					</h2>
-					<p className="text-[10px] uppercase tracking-[0.4em] font-mono text-muted-foreground/60 max-w-xs mx-auto leading-relaxed">
-						Identity verification failed. This access is reserved
-						for administrators only.
-					</p>
-				</div>
-				<Button
-					variant="ghost"
-					asChild
-					className="mt-8 font-mono text-[10px] tracking-widest uppercase hover:bg-transparent hover:text-primary transition-colors"
-				>
-					<Link href="/dashboard">
-						<ChevronLeft className="mr-2 h-3 w-3" /> Return to
-						Dashboard
-					</Link>
-				</Button>
-			</div>
-		)
-	}
+	if (!isAdmin) return <RestrictedAccess />
 
 	return (
 		<div className="container mx-auto px-6 py-10 space-y-10">
-			<header className="flex flex-col md:flex-row justify-between items-start md:items-end gap-6 border-b border-border/40 pb-10">
-				<div className="space-y-1">
-					<h1 className="text-5xl font-serif italic tracking-tighter text-primary">
-						Users Registry
-					</h1>
-					<p className="text-[10px] uppercase tracking-[0.4em] font-mono text-muted-foreground/60">
-						System Identity & Access Management
-					</p>
-				</div>
+			<ListHeader
+				title="Users"
+				description="Accounts, roles and access"
+				search={{
+					value: list.search,
+					onChange: list.setSearch,
+					placeholder: "Search by name",
+				}}
+			/>
 
-				<div className="relative group">
-					<Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground transition-colors group-focus-within:text-primary" />
-					<Input
-						placeholder="SEARCH NAME..."
-						className="pl-9 w-full md:w-64 bg-transparent border-none shadow-none focus-visible:ring-0 text-sm italic border-b border-transparent focus:border-border rounded-none transition-all"
-						value={searchTerm}
-						onChange={(e) => setSearchTerm(e.target.value)}
-					/>
-				</div>
-			</header>
-
-			{isLoading ? (
-				<UserRegistrySkeleton />
-			) : allUsers.length < 1 ? (
-				/* EMPTY STATE DESIGN */
-				<div className="flex flex-col items-center justify-center py-40 space-y-6 animate-in fade-in zoom-in-95 duration-500">
-					<div className="relative">
-						<Users className="h-12 w-12 text-muted-foreground/20 stroke-[1px]" />
-						<div className="absolute inset-0 blur-2xl bg-primary/5 -z-10" />
-					</div>
-					<div className="text-center space-y-2">
-						<h3 className="text-2xl font-serif italic tracking-tight text-muted-foreground/80">
-							The archives are currently silent.
-						</h3>
-						<p className="text-[10px] uppercase tracking-[0.3em] font-mono text-muted-foreground/40">
-							{searchTerm
-								? `No users matching "${searchTerm}"`
-								: "Awaiting new user registrations."}
-						</p>
-					</div>
-					{searchTerm && (
-						<Button
-							variant="ghost"
-							onClick={() => setSearchTerm("")}
-							className="text-[9px] font-mono tracking-[0.2em] uppercase text-primary/60 hover:text-primary"
+			<ListBody
+				list={list}
+				skeleton={<ListSkeleton media="avatar" />}
+				empty={{
+					title: "No users yet",
+					description: "New sign-ups will appear here.",
+					noun: "users",
+				}}
+			>
+				<div className="grid grid-cols-1 border-t border-border/40">
+					{allUsers.map((u) => (
+						<div
+							key={u.id}
+							onClick={() => setSelectedUser(u)}
+							className="group flex flex-col md:flex-row items-center gap-8 py-10 px-6 hover:bg-muted/10 transition-all border-b border-border/40 cursor-pointer"
 						>
-							Reset Search Filters
-						</Button>
-					)}
-				</div>
-			) : (
-				<>
-					<div className="grid grid-cols-1 border-t border-border/40">
-						{allUsers.map((u) => (
-							<div
-								key={u.id}
-								onClick={() => setSelectedUser(u)}
-								className="group flex flex-col md:flex-row items-center gap-8 py-10 px-6 hover:bg-muted/10 transition-all border-b border-border/40 cursor-pointer"
-							>
-								{/* Avatar with status indicator */}
-								<div className="relative grayscale group-hover:grayscale-0 transition-all duration-700">
-									<Avatar className="h-20 w-20 border border-border/40 p-1 bg-transparent">
-										<AvatarImage
-											src={
-												u.image ||
-												`https://ui-avatars.com/api/?name=${encodeURIComponent(u.name || "User")}&background=random&size=128`
-											}
-											alt={u.name}
-											className="rounded-full object-cover"
-										/>
-										<AvatarFallback className="rounded-full font-mono text-xs bg-muted/20">
-											{getInitials(u.name || "User")}
-										</AvatarFallback>
-									</Avatar>
-
-									{u.isStaff && (
-										<div className="absolute -top-1 -right-1 bg-primary text-primary-foreground p-1.5 rounded-full shadow-xl">
-											<ShieldCheck className="h-3 w-3" />
-										</div>
-									)}
-								</div>
-
-								<div className="flex-1 space-y-1 text-center md:text-left">
-									<h3 className="text-2xl font-serif tracking-tight">
-										{u.name}
-									</h3>
-									<p className="text-[10px] font-mono text-muted-foreground tracking-widest uppercase">
-										{u.email}
-									</p>
-								</div>
-
-								<div className="flex gap-12 font-mono">
-									<StatItem
-										label="Purchases"
-										value={u.orders?.length}
+							{/* Avatar with status indicator */}
+							<div className="relative grayscale group-hover:grayscale-0 transition-all duration-700">
+								<Avatar className="h-20 w-20 border border-border/40 p-1 bg-transparent">
+									<AvatarImage
+										src={
+											u.image ||
+											`https://ui-avatars.com/api/?name=${encodeURIComponent(u.name || "User")}&background=random&size=128`
+										}
+										alt={u.name}
+										className="rounded-full object-cover"
 									/>
-									<StatItem
-										label="Wishlist"
-										value={u.wishlists?.length}
-									/>
-									<StatItem
-										label="Sessions"
-										value={u.sessions?.length}
-									/>
-								</div>
+									<AvatarFallback className="rounded-full font-mono text-xs bg-muted/20">
+										{getInitials(u.name || "User")}
+									</AvatarFallback>
+								</Avatar>
 
-								<Button
-									variant="ghost"
-									size="icon"
-									className="opacity-0 group-hover:opacity-100 transition-opacity"
-								>
-									<UserCog className="h-4 w-4" />
-								</Button>
-							</div>
-						))}
-					</div>
-
-					{/* FETCH NEXT PAGE */}
-					{hasNextPage && (
-						<div className="flex justify-center pt-10">
-							<Button
-								variant="ghost"
-								disabled={isFetchingNextPage}
-								onClick={(e) => {
-									e.stopPropagation()
-									fetchNextPage()
-								}}
-								className="px-12 py-8 rounded-none border border-border/40 hover:bg-muted/5 transition-all"
-							>
-								{isFetchingNextPage ? (
-									<Loader2 className="h-4 w-4 animate-spin" />
-								) : (
-									<div className="flex flex-col items-center gap-1">
-										<span className="font-serif italic text-lg tracking-tight">
-											Load More
-										</span>
-										<ArrowDown className="h-3 w-3 opacity-30" />
+								{u.isStaff && (
+									<div className="absolute -top-1 -right-1 bg-primary text-primary-foreground p-1.5 rounded-full shadow-xl">
+										<ShieldCheck className="h-3 w-3" />
 									</div>
 								)}
+							</div>
+
+							<div className="flex-1 space-y-1 text-center md:text-left">
+								<h3 className="text-2xl font-serif tracking-tight">
+									{u.name}
+								</h3>
+								<p className="text-[10px] font-mono text-muted-foreground tracking-widest uppercase">
+									{u.email}
+								</p>
+							</div>
+
+							<div className="flex gap-12 font-mono">
+								<StatItem
+									label="Purchases"
+									value={u.orders?.length}
+								/>
+								<StatItem
+									label="Wishlist"
+									value={u.wishlists?.length}
+								/>
+								<StatItem
+									label="Sessions"
+									value={u.sessions?.length}
+								/>
+							</div>
+
+							<Button
+								variant="ghost"
+								size="icon"
+								className="opacity-0 group-hover:opacity-100 transition-opacity"
+							>
+								<UserCog className="h-4 w-4" />
 							</Button>
 						</div>
-					)}
-				</>
-			)}
+					))}
+				</div>
+			</ListBody>
 
 			{/* Responsive Modal for Details */}
 			<ResponsiveModal
@@ -294,7 +185,7 @@ export function UserRegistry() {
 								</span>
 							</div>
 							<div className="space-y-2 max-h-60 overflow-y-auto pr-2">
-								{selectedUser.sessions?.map((session: any) => (
+								{selectedUser.sessions?.map((session) => (
 									<div
 										key={session.id}
 										className="flex items-center justify-between p-3 border border-border/20 bg-muted/5"

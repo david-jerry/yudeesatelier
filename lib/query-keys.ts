@@ -23,4 +23,23 @@ export const queryKeys = {
 	requests: { all: ["requests"] as const },
 	users: { all: ["users"] as const },
 	analytics: { dashboard: ["analytics", "dashboard"] as const },
+	/** Back-office lists. `all` is the prefix to invalidate; `list` adds the search term. */
+	dashboard: {
+		products: {
+			all: ["products_list"] as const,
+			list: (search: string) => ["products_list", search] as const,
+		},
+		users: {
+			all: ["admin_users"] as const,
+			list: (search: string) => ["admin_users", search] as const,
+		},
+		reviews: {
+			all: ["admin_reviews"] as const,
+			list: (search: string) => ["admin_reviews", search] as const,
+		},
+		requests: {
+			all: ["admin_bulk_requests"] as const,
+			list: (search: string) => ["admin_bulk_requests", search] as const,
+		},
+	},
 } as const

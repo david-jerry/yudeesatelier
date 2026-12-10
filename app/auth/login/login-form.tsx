@@ -8,13 +8,7 @@ import { zodResolver } from "@hookform/resolvers/zod"
 import { motion, AnimatePresence } from "framer-motion"
 import { toast } from "sonner"
 import {
-	IconEye,
-	IconEyeOff,
-	IconLoader2,
-	IconBrandGoogle,
-	IconBrandLinkedin,
 	IconFingerprint,
-	IconArrowRight,
 	IconBrandLinkedinFilled,
 	IconBrandGoogleFilled,
 } from "@tabler/icons-react"
@@ -26,10 +20,12 @@ import { checkEmailExists } from "@/actions/auth"
 import { LoginFormData, loginSchema } from "../zodSchemas/auth"
 
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { Separator } from "@/components/ui/separator"
-import Logo from "@/components/common/Logo"
+import { AuthField } from "@/components/auth/AuthField"
+import { AuthHeading } from "@/components/auth/AuthHeading"
+import { AuthInput } from "@/components/auth/AuthInput"
+import { AuthSubmitButton } from "@/components/auth/AuthSubmitButton"
+import { PasswordInput } from "@/components/auth/PasswordInput"
 import AuthFormFooter from "../_component/AuthFormFooter"
 
 export function LoginForm({
@@ -39,7 +35,6 @@ export function LoginForm({
 	const { refetch } = authClient.useSession()
 	const [isPending, startTransition] = React.useTransition()
 	const [showPassword, setShowPassword] = React.useState(false)
-	const [revealPassword, setRevealPassword] = React.useState(false)
 	const router = useRouter()
 
 	const {
@@ -113,17 +108,10 @@ export function LoginForm({
 			className={cn("grid gap-8 w-full max-w-100 mx-auto", className)}
 			{...props}
 		>
-			<div className="flex flex-col items-center gap-4 text-center">
-				<Logo />
-				<div className="space-y-2">
-					<h1 className="text-2xl font-serif tracking-tight">
-						Sign In
-					</h1>
-					<p className="text-sm text-muted-foreground font-light italic">
-						Access your curated workspace.
-					</p>
-				</div>
-			</div>
+			<AuthHeading
+				title="Sign In"
+				description="Access your curated workspace."
+			/>
 
 			<form
 				onSubmit={
@@ -133,29 +121,22 @@ export function LoginForm({
 				}
 				className="grid gap-6"
 			>
-				<div className="space-y-2">
-					<Label
-						htmlFor="email"
-						className="text-[10px] uppercase tracking-[0.2em] font-bold"
-					>
-						Email Address
-					</Label>
+				<AuthField id="email" label="Email Address">
 					<Controller
 						control={control}
 						name="email"
 						render={({ field }) => (
-							<Input
+							<AuthInput
 								{...field}
 								id="email"
 								type="email"
 								placeholder="artisan@yudees.com"
-								className="rounded-none border-t-0 border-x-0 border-b bg-transparent px-0 focus-visible:ring-0 focus-visible:border-primary transition-all"
 								readOnly={showPassword}
 								disabled={isLoading}
 							/>
 						)}
 					/>
-				</div>
+				</AuthField>
 
 				<AnimatePresence>
 					{showPassword && (
@@ -165,83 +146,43 @@ export function LoginForm({
 							exit={{ opacity: 0, height: 0 }}
 							className="space-y-4 overflow-hidden"
 						>
-							<div className="space-y-2">
-								<div className="flex justify-between items-end">
-									<Label
-										htmlFor="password"
-										className="text-[10px] uppercase tracking-[0.2em] font-bold"
-									>
-										Password
-									</Label>
+							<AuthField
+								id="password"
+								label="Password"
+								action={
 									<Link
 										href="/auth/forgot-password"
-										className="text-[10px] uppercase text-muted-foreground hover:text-primary transition-colors"
+										className="label transition-colors hover:text-foreground"
 									>
 										Forgot?
 									</Link>
-								</div>
-								<div className="relative">
-									<Controller
-										control={control}
-										name="password"
-										render={({ field }) => (
-											<Input
-												{...field}
-												id="password"
-												type={
-													revealPassword
-														? "text"
-														: "password"
-												}
-												className="rounded-none border-t-0 border-x-0 border-b bg-transparent px-0 focus-visible:ring-0 focus-visible:border-primary pr-10"
-												disabled={isLoading}
-											/>
-										)}
-									/>
-									<button
-										type="button"
-										onClick={() =>
-											setRevealPassword(!revealPassword)
-										}
-										className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground"
-									>
-										{revealPassword ? (
-											<IconEyeOff
-												size={16}
-												stroke={2.5}
-											/>
-										) : (
-											<IconEye
-												size={16}
-												stroke={2.5}
-											/>
-										)}
-									</button>
-								</div>
-							</div>
+								}
+							>
+								<Controller
+									control={control}
+									name="password"
+									render={({ field }) => (
+										<PasswordInput
+											{...field}
+											id="password"
+											disabled={isLoading}
+										/>
+									)}
+								/>
+							</AuthField>
 						</motion.div>
 					)}
 				</AnimatePresence>
 
-				<Button
+				<AuthSubmitButton
 					type={showPassword ? "submit" : "button"}
 					onClick={
 						showPassword ? handleSubmit(handleLogin) : onEmailStep
 					}
-					disabled={isLoading}
-					className="w-full rounded-none h-12 uppercase tracking-[0.2em] text-[11px]"
+					isPending={isLoading}
 				>
-					{isLoading ? (
-						<IconLoader2
-							className="animate-spin"
-							size={18}
-						/>
-					) : showPassword ? (
-						"Sign In"
-					) : (
-						"Continue"
-					)}
-				</Button>
+					{showPassword ? "Sign In" : "Continue"}
+				</AuthSubmitButton>
 
 				<div className="relative py-2">
 					<div className="absolute inset-0 flex items-center">

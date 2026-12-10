@@ -20,6 +20,7 @@ import { ResponsiveModal } from "@/components/common/ResponsiveModal"
 import { ProductForm } from "./ProductForm"
 import { useImageUpload } from "@/hooks/useImageUpload"
 import { unwrap } from "@/lib/unwrap"
+import { queryKeys } from "@/lib/query-keys"
 
 
 export type ProductModalProps = {
@@ -120,7 +121,7 @@ export function ProductActionModal({
 		},
 		onSuccess: ({ message }) => {
 			toast.success(message)
-			queryClient.invalidateQueries({ queryKey: ["products_list"] })
+			queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.products.all })
 			queryClient.invalidateQueries({ queryKey: ["tags_list"] })
 			queryClient.invalidateQueries({ queryKey: ["shop"] })
 			handleClose()

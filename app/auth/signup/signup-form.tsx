@@ -7,8 +7,6 @@ import { useForm, SubmitHandler } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { motion, AnimatePresence } from "framer-motion"
 import {
-	IconEye,
-	IconEyeOff,
 	IconLoader2,
 	IconArrowRight,
 	IconMailOpened,
@@ -23,15 +21,16 @@ import { checkEmailExists } from "@/actions/auth"
 import { SignupFormData, signupSchema } from "../zodSchemas/auth"
 
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import Logo from "@/components/common/Logo"
+import { AuthField } from "@/components/auth/AuthField"
+import { AuthHeading } from "@/components/auth/AuthHeading"
+import { AuthInput } from "@/components/auth/AuthInput"
+import { AuthSubmitButton } from "@/components/auth/AuthSubmitButton"
+import { PasswordInput } from "@/components/auth/PasswordInput"
 import AuthFormFooter from "../_component/AuthFormFooter"
 
 export function SignupForm({ className }: { className?: string }) {
 	const [isPending, startTransition] = React.useTransition()
 	const [showPassword, setShowPassword] = React.useState(false)
-	const [revealPassword, setRevealPassword] = React.useState(false)
 	const [isSubmitted, setIsSubmitted] = React.useState(false)
 	const router = useRouter()
 
@@ -137,18 +136,10 @@ export function SignupForm({ className }: { className?: string }) {
 						exit={{ opacity: 0, x: 10 }}
 						className="grid gap-8"
 					>
-						<div className="flex flex-col items-center gap-4 text-center">
-							<Logo />
-							<div className="space-y-2">
-								<h1 className="text-2xl font-serif tracking-tight text-foreground">
-									Create an Account
-								</h1>
-								<p className="text-sm text-muted-foreground font-light italic">
-									Join the Atelier community for a curated
-									experience.
-								</p>
-							</div>
-						</div>
+						<AuthHeading
+							title="Create an Account"
+							description="Join the Atelier community for a curated experience."
+						/>
 
 						<form
 							onSubmit={
@@ -158,27 +149,19 @@ export function SignupForm({ className }: { className?: string }) {
 							}
 							className="grid gap-5"
 						>
-							<div className="space-y-2">
-								<Label
-									htmlFor="email"
-									className="text-[10px] uppercase tracking-[0.2em] font-bold text-foreground/70"
-								>
-									Email Address
-								</Label>
-								<Input
+							<AuthField
+								id="email"
+								label="Email Address"
+								error={errors.email?.message}
+							>
+								<AuthInput
 									{...register("email")}
 									id="email"
 									placeholder="artisan@example.com"
-									className="rounded-none border-t-0 border-x-0 border-b bg-transparent px-0 focus-visible:ring-0 focus-visible:border-primary transition-all"
 									readOnly={showPassword}
 									disabled={isLoading}
 								/>
-								{errors.email && (
-									<p className="text-[10px] uppercase text-destructive font-semibold tracking-wider pt-1">
-										{errors.email.message}
-									</p>
-								)}
-							</div>
+							</AuthField>
 
 							<AnimatePresence mode="wait">
 								{showPassword && (
@@ -187,101 +170,56 @@ export function SignupForm({ className }: { className?: string }) {
 										animate={{ opacity: 1, y: 0 }}
 										className="grid gap-5"
 									>
-										<div className="space-y-2">
-											<Label
-												htmlFor="name"
-												className="text-[10px] uppercase tracking-[0.2em] font-bold text-foreground/70"
-											>
-												Full Name
-											</Label>
-											<Input
+										<AuthField
+											id="name"
+											label="Full Name"
+											error={errors.name?.message}
+										>
+											<AuthInput
 												{...register("name")}
 												id="name"
 												placeholder="John Doe"
-												className="rounded-none border-t-0 border-x-0 border-b bg-transparent px-0 focus-visible:ring-0 focus-visible:border-primary"
 												disabled={isLoading}
 											/>
-											{errors.name && (
-												<p className="text-[10px] uppercase text-destructive font-semibold tracking-wider pt-1">
-													{errors.name.message}
-												</p>
-											)}
-										</div>
+										</AuthField>
 
-										<div className="space-y-2">
-											<Label
-												htmlFor="password"
-												className="text-[10px] uppercase tracking-[0.2em] font-bold text-foreground/70"
-											>
-												Secure Password
-											</Label>
-											<div className="relative">
-												<Input
-													{...register("password")}
-													id="password"
-													type={
-														revealPassword
-															? "text"
-															: "password"
-													}
-													className="rounded-none border-t-0 border-x-0 border-b bg-transparent px-0 focus-visible:ring-0 focus-visible:border-primary pr-10"
-													disabled={isLoading}
-												/>
-												<button
-													type="button"
-													onClick={() =>
-														setRevealPassword(
-															!revealPassword,
-														)
-													}
-													className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground/50 hover:text-primary transition-colors"
-												>
-													{revealPassword ? (
-														<IconEyeOff size={16} />
-													) : (
-														<IconEye size={16} />
-													)}
-												</button>
-											</div>
-											{errors.password && (
-												<p className="text-[10px] uppercase text-destructive font-semibold tracking-wider pt-1">
-													{errors.password.message}
-												</p>
-											)}
-										</div>
+										<AuthField
+											id="password"
+											label="Secure Password"
+											error={errors.password?.message}
+										>
+											<PasswordInput
+												{...register("password")}
+												id="password"
+												disabled={isLoading}
+											/>
+										</AuthField>
 									</motion.div>
 								)}
 							</AnimatePresence>
 
-							<Button
+							<AuthSubmitButton
 								type="button"
 								onClick={
 									showPassword
 										? handleSubmit(handleSignup)
 										: onEmailStep
 								}
-								disabled={isLoading}
-								className="w-full rounded-none h-12 uppercase tracking-[0.2em] text-[11px] group transition-all hover:tracking-[0.3em]"
+								isPending={isLoading}
+								className="group"
 							>
-								{isLoading ? (
-									<IconLoader2
-										className="animate-spin"
-										size={18}
-									/>
-								) : (
-									<span className="flex items-center gap-2">
-										{showPassword
-											? "Complete Registration"
-											: "Continue"}
-										{!showPassword && (
-											<IconArrowRight
-												size={16}
-												className="group-hover:translate-x-1 transition-transform"
-											/>
-										)}
-									</span>
-								)}
-							</Button>
+								<span className="flex items-center gap-2">
+									{showPassword
+										? "Complete Registration"
+										: "Continue"}
+									{!showPassword && (
+										<IconArrowRight
+											size={16}
+											className="group-hover:translate-x-1 transition-transform"
+										/>
+									)}
+								</span>
+							</AuthSubmitButton>
 						</form>
 						<div className="space-y-4">
 							<AuthFormFooter />
