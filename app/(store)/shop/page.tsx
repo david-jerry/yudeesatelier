@@ -9,6 +9,7 @@ import { ShopView } from "./_components/ShopView"
 export const metadata: Metadata = {
 	title: "Shop · Yudee's Atelier",
 	description: "Every piece in the Yudee's Atelier collection, cut to order and finished by hand.",
+	alternates: { canonical: "/shop" },
 }
 
 type ShopPageProps = { searchParams: Promise<Record<string, string | string[] | undefined>> }

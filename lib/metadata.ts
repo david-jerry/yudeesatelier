@@ -27,6 +27,8 @@ export function createMetadata(override: Metadata): Metadata {
             description: override.description ?? undefined,
             images: "/brand/og.png",
             siteName: config.TITLE,
+            locale: "en_NG",
+            type: "website",
             ...override.openGraph,
         },
         twitter: {

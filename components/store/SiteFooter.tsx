@@ -1,8 +1,9 @@
 import Link from "next/link"
 import { Mark } from "@/components/brand/Mark"
 import { Wordmark } from "@/components/brand/Wordmark"
+import { BRAND } from "@/content/brand"
 
-const INSTAGRAM = "https://instagram.com/yudees_atelier"
+const INSTAGRAM = BRAND.social.instagram
 
 const COLUMNS = [
 	{
@@ -17,6 +18,7 @@ const COLUMNS = [
 		title: "Atelier",
 		links: [
 			{ href: "/about", label: "Our story" },
+			{ href: "/events", label: "Events" },
 			{ href: INSTAGRAM, label: "Instagram" },
 		],
 	},

@@ -6,6 +6,9 @@ import { getProductDetail, getRelatedProducts } from "@/actions/storefront"
 import { ProductGrid } from "@/components/store/ProductGrid"
 import { SectionHeading } from "@/components/store/SectionHeading"
 import { FadeIn } from "@/components/store/Reveal"
+import { JsonLd } from "@/components/seo/JsonLd"
+import { breadcrumbJsonLd, productJsonLd } from "@/lib/seo/json-ld"
+import { productSummary } from "@/lib/seo/text"
 import { ProductGallery } from "./_components/ProductGallery"
 import { ProductPurchase } from "./_components/ProductPurchase"
 
@@ -17,10 +20,14 @@ const loadProduct = cache(async (slug: string) => (await getProductDetail(slug))
 export async function generateMetadata({ params }: ProductPageProps): Promise<Metadata> {
 	const product = await loadProduct((await params).slug)
 	if (!product) return { title: "Not found · Yudee's Atelier" }
+	const description = productSummary(product.name, product.description)
+	const images = product.images.slice(0, 1).map((image) => image.url)
 	return {
 		title: `${product.name} · Yudee's Atelier`,
-		description: `${product.name}, cut to order and finished by hand at Yudee's Atelier.`,
-		openGraph: { images: product.images.slice(0, 1).map((image) => image.url) },
+		description,
+		alternates: { canonical: `/shop/${product.slug}` },
+		openGraph: { title: product.name, description, images, type: "website" },
+		twitter: { card: "summary_large_image", title: product.name, description, images },
 	}
 }
 
@@ -31,6 +38,16 @@ export default async function ProductPage({ params }: ProductPageProps) {
 
 	return (
 		<>
+			<JsonLd
+				data={[
+					productJsonLd(product),
+					breadcrumbJsonLd([
+						{ name: "Shop", path: "/shop" },
+						...(product.tag ? [{ name: product.tag.name, path: `/shop?tag=${encodeURIComponent(product.tag.slug)}` }] : []),
+						{ name: product.name, path: `/shop/${product.slug}` },
+					]),
+				]}
+			/>
 			<div className="page-x pt-24 lg:pt-28">
 				<nav aria-label="Breadcrumb" className="label mb-6 flex gap-2">
 					<Link href="/shop" className="hover:text-foreground">

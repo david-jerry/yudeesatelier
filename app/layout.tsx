@@ -4,6 +4,7 @@ import { ThemeProvider } from "next-themes"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import TanstackProviders from "@/providers/QueryProvider"
 import { createMetadata } from "@/lib/metadata"
+import { BRAND } from "@/content/brand"
 import LocalToaster from "@/components/common/LocalToaster"
 import { AuthProvider } from "@/providers/AuthProvider"
 
@@ -20,8 +21,12 @@ const wix = Wix_Madefor_Display({
 const geistMono = Geist_Mono({ subsets: ["latin"], variable: "--font-geist-mono", display: "swap" })
 
 export const metadata: Metadata = createMetadata({
-	title: "Yudee's Atelier",
-	description: "Clothing cut to order and finished by hand at Yudee's Atelier.",
+	title: BRAND.name,
+	description: BRAND.description,
+	applicationName: BRAND.name,
+	keywords: [...BRAND.keywords],
+	category: "fashion",
+	alternates: { types: { "text/markdown": "/llms.txt" } },
 })
 
 export const viewport: Viewport = {

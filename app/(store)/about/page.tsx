@@ -8,6 +8,7 @@ import { ProcessSection } from "../_home/HomeSections"
 export const metadata: Metadata = {
 	title: "The atelier · Yudee's Atelier",
 	description: "Yudee's Atelier makes clothing to order: measured, cut and finished by hand.",
+	alternates: { canonical: "/about" },
 }
 
 // Placeholder story copy: replace with the founder's own words before launch.
