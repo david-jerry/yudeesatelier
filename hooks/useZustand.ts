@@ -32,7 +32,7 @@ export const useAuthStore = create<AuthState>((set) => ({
 
 /* ─── Bag (cart) ───────────────────────────────────────────────────────────
  * Client-only state. Prices here are for display; the server re-prices every line
- * at checkout (CLAUDE.md, correctness rule 1).
+ * at checkout (README: "How payments stay correct", §1).
  */
 type BagState = {
 	lines: CartLine[]

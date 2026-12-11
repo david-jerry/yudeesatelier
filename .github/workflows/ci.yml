@@ -6,6 +6,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, edited, synchronize, reopened]
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -15,6 +16,24 @@ permissions:
   contents: read
 
 jobs:
+  # Commits and pull requests are published as Bytestream's work: no AI attribution.
+  commit-policy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: No AI attribution in commits or the pull request
+        # Untrusted text goes in through env, never straight into the script.
+        env:
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: scripts/check-attribution.sh "$BASE_SHA" "$HEAD_SHA"
+
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 20

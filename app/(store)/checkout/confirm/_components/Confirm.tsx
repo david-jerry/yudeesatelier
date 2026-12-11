@@ -24,7 +24,7 @@ const COPY = {
 	},
 } as const
 
-/** Shows the server-verified payment result (CLAUDE.md, correctness rule 5). */
+/** Shows the server-verified payment result (README: "How payments stay correct", §4). */
 export const Confirm = () => {
 	const params = useSearchParams()
 	const reference = params.get("reference") ?? params.get("trxref")

@@ -47,3 +47,12 @@ next-env.d.ts
 # playwright
 /test-results/
 /playwright-report/
+
+# AI assistant instructions and local agent files: kept on developer machines only
+CLAUDE.md
+AGENTS.md
+.claude/
+.cursor/
+.windsurf/
+GEMINI.md
+.github/copilot-instructions.md

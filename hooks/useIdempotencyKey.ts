@@ -5,7 +5,7 @@ import { useMemo } from "react"
 const STORAGE_KEY = "ya-checkout-intents"
 
 /**
- * One idempotency key per checkout intent (CLAUDE.md, correctness rule 2).
+ * One idempotency key per checkout intent (README: "How payments stay correct", §2).
  * The same bag always maps to the same key, across retries, double clicks and page
  * reloads in this tab; a changed bag gets a fresh key.
  */
