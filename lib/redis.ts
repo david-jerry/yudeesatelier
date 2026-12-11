@@ -82,7 +82,8 @@ export class CacheManager {
             if (!data) return null;
             return JSON.parse(data) as T;
         } catch (error) {
-            CLogger.error(`[REDIS] Error getting cache key ${key}: `, { error });
+            // Degraded, not broken: the caller falls back to the database. Warn, don't alert.
+            CLogger.warn(`[REDIS] cache read failed for ${key}`, { error: String(error) });
             return null;
         }
     }
@@ -115,7 +116,7 @@ export class CacheManager {
                 await multi.exec();
             }
         } catch (error) {
-            CLogger.error(`[REDIS] Error setting cache key ${key}: `, { error });
+            CLogger.warn(`[REDIS] cache write failed for ${key}`, { error: String(error) });
         }
     }
 

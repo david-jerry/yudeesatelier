@@ -1,8 +1,40 @@
 import winston from "winston";
+import Transport from "winston-transport";
 import path from "path";
 import "winston-daily-rotate-file";
+import { after } from "next/server";
 import { config } from "@/config";
-// Removed incorrect Transports import
+import { sendAlert, telegramEnabled } from "@/lib/telegram";
+
+/** Keys winston adds to every record; the alert header already shows them. */
+const RESERVED_META = new Set(["level", "message", "timestamp", "service", "platform", "splat"]);
+
+/**
+ * Mirrors error-level logs to the Bytestream Telegram bot. On Vercel the function may
+ * freeze once the response is sent, so the send is handed to `after()` when there is a
+ * request in scope; outside one (cron, startup) it simply runs.
+ */
+class TelegramTransport extends Transport {
+    constructor() {
+        super({ level: "error" });
+    }
+
+    override log(info: Record<string, unknown>, callback: () => void) {
+        setImmediate(() => this.emit("logged", info));
+        const meta: Record<string, unknown> = {};
+        for (const [key, value] of Object.entries(info)) {
+            if (!RESERVED_META.has(key)) meta[key] = value;
+        }
+        const message = typeof info.message === "string" ? info.message : String(info.message);
+        const pending = sendAlert("error", message, meta);
+        try {
+            after(() => pending);
+        } catch {
+            // No request scope: the promise still runs to completion on its own.
+        }
+        callback();
+    }
+}
 
 const { combine, timestamp, json, colorize, printf, errors, align } = winston.format;
 
@@ -43,7 +75,10 @@ class CLoggerManager {
                 }),
             ];
 
-            // 3. Persistent File Logging (Disabled in Serverless)
+            // 3. Error alerts to Telegram (production and previews only, when configured)
+            if (!isDev && telegramEnabled()) transports.push(new TelegramTransport());
+
+            // 4. Persistent File Logging (Disabled in Serverless)
             if (!isServerless) {
                 const logDirectory = path.join(process.cwd(), "logs");
 
@@ -95,7 +130,7 @@ export const CLogger = CLoggerManager.getInstance();
  * pprint: Pretty prints JSON for well-formatted reading in the CLI.
  * Per 2026-02-24 instruction: For JSON responses, use pprint.
  */
-export const pprint = (data: any) => {
+export const pprint = (data: unknown) => {
     if (process.env.NODE_ENV !== "production") {
         const separator = "─".repeat(60);
         console.log(`\x1b[38;5;208m${separator}\x1b[0m`); // Orange separator

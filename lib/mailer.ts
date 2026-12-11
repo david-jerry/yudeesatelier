@@ -1,168 +1,86 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-import { config } from "@/config";
-import nodemailer, { type Transporter } from "nodemailer";
-import SMTPPool from "nodemailer/lib/smtp-pool";
-import { CLogger } from "./logger";
+/**
+ * Transactional email through Resend. Server-only.
+ *
+ * Every send throws on failure so the Inngest step that called it is retried, and every
+ * send can carry an idempotency key so a retried step never delivers the same email twice.
+ */
+import { Resend } from "resend"
+import { config } from "@/config"
+import { CLogger } from "./logger"
 
+if (typeof window !== "undefined") throw new Error("lib/mailer.ts is server-only")
 
-declare global {
-    var transportMailer: Transporter<SMTPPool.SentMessageInfo, SMTPPool.Options>;
+/** Resend accepts at most this many messages per batch call. */
+const BATCH_LIMIT = 100
+
+let client: Resend | null = null
+const resend = () => {
+    if (!config.RESEND_API_KEY) throw new Error("[mail] RESEND_API_KEY is not set")
+    client ??= new Resend(config.RESEND_API_KEY)
+    return client
 }
 
-/**
- * Global transporter instance initialized with Gmail SMTP settings.
- * Uses a singleton pattern via `globalThis.transportMailer` to avoid reinitialization.
- */
-const transporter =
-    globalThis.transportMailer ??
-    nodemailer.createTransport({
-        service: "gmail",
-        pool: true,
-        auth: {
-            user: config.GMAIL_USER,
-            pass: config.GMAIL_PASS,
+export type SendMailProps = {
+    to: string | string[]
+    subject: string
+    html: string
+    from?: string
+    /** Where customer replies go. Defaults to the support inbox. */
+    replyTo?: string
+    /** Same key = same email: Resend drops repeats for 24 hours. */
+    idempotencyKey?: string
+}
+
+export type Recipient = { email: string; name: string }
+
+export type SendBulkMailProps = {
+    subject: string
+    html: string
+    from?: string
+    recipients: Recipient[]
+    /** Prefix for per-batch idempotency keys, so a retried bulk send resends nothing. */
+    idempotencyKey?: string
+}
+
+/** Send one email. Throws when Resend refuses it. Returns Resend's message id. */
+export const sendMail = async ({ to, subject, html, from, replyTo, idempotencyKey }: SendMailProps): Promise<string> => {
+    const { data, error } = await resend().emails.send(
+        {
+            from: from ?? config.FROM_EMAIL,
+            to,
+            subject,
+            html,
+            replyTo: replyTo ?? config.SUPPORT_EMAIL,
         },
-        maxMessages: Infinity, // Allow an unlimited number of messages per connection
-        maxConnections: 5, // Limit the number of simultaneous connections
-    });
+        idempotencyKey ? { idempotencyKey } : undefined,
+    )
+    if (error || !data) {
+        throw new Error(`[mail] Resend refused "${subject}": ${error?.name ?? "unknown"}: ${error?.message ?? "no response"}`)
+    }
+    CLogger.info("[mail] sent", { id: data.id, subject })
+    return data.id
+}
 
-if (!globalThis.transportMailer) globalThis.transportMailer = transporter;
-
-/**
- * Sends a single email using the configured transporter.
- * @param {SendMailProps} props - The email properties.
- * @example
- * ```typescript
- * await sendMail({
- *   to: "recipient@example.com",
- *   subject: "Welcome to Our Service",
- *   html: "<h1>Hello!</h1><p>Welcome to our platform.</p>",
- *   attachment: [{
- *     filename: "welcome.pdf",
- *     path: "/path/to/welcome.pdf",
- *     contentType: "application/pdf"
- *   }]
- * });
- * ```
- * @returns {Promise<void>} Resolves when the email is sent, logs success or error.
- */
-const sendMail = async (props: SendMailProps): Promise<void> => {
-    return await transporter
-        .sendMail({ ...props, from: props.from ?? config.FROM_EMAIL })
-        .then((results) => {
-            CLogger.info(
-                `[MAIL] emails sent successfully to: ${results.envelope.to} - ${results.messageId}`
-            );
-        })
-        .catch((errors: any) => {
-            CLogger.error("[MAIL] ERROR:: Failed to send email:", { errors });
-        });
-};
-
-/**
- * Sends bulk emails to multiple recipients using the configured transporter.
- * @param {SendBulkMailProps} props - The bulk email properties.
- * @example
- * ```typescript
- * await sendBulkEmail({
- *   subject: "Monthly Newsletter",
- *   html: "<h1>Newsletter</h1><p>Check out our latest updates.</p>",
- *   recipients: [
- *     { email: "user1@example.com", name: "User One" },
- *     { email: "user2@example.com", name: "User Two" }
- *   ],
- *   attachment: [{
- *     filename: "newsletter.pdf",
- *     content: Buffer.from("PDF content"),
- *     contentType: "application/pdf",
- *     cid: "newsletter@cid"
- *   }]
- * });
- * ```
- * @returns {Promise<void>} Resolves when all emails are sent, logs success or error.
- */
-export const sendBulkEmail = async (props: SendBulkMailProps): Promise<void> => {
-    const emailPromises = props.recipients.map(async (recipient) => {
-        await transporter.sendMail({
-            ...props,
+/** Send the same email to many people, one message each, in batches of 100. */
+export const sendBulkEmail = async ({ subject, html, from, recipients, idempotencyKey }: SendBulkMailProps): Promise<number> => {
+    let sent = 0
+    for (let start = 0; start < recipients.length; start += BATCH_LIMIT) {
+        const batch = recipients.slice(start, start + BATCH_LIMIT).map((recipient) => ({
+            from: from ?? config.FROM_EMAIL,
             to: `${recipient.name} <${recipient.email}>`,
-        });
-    });
-
-    Promise.all(emailPromises)
-        // eslint-disable-next-line @typescript-eslint/no-unused-vars
-        .then((results) => {
-            CLogger.info(`[BULK MAIL]:: All emails sent successfully`);
-        })
-        .catch((errors) => {
-            CLogger.error("[BULK MAIL]:: Failed to send one or more emails:", { errors });
-        });
-};
-
-export default sendMail;
-
-
-
-
-
-// -------------------------------------------
-//          TYPES
-// -------------------------------------------
-/**
- * Defines the structure for a single mail attachment.
- * NodeMailer accepts content as a Buffer, Stream, or file path.
- * @property {string} filename - The name of the attachment file.
- * @property {any} [content] - The content of the attachment (string, Buffer, or Stream).
- * @property {string} [path] - The file path on disk for the attachment.
- * @property {string} [contentType] - The MIME type of the attachment (e.g., "application/pdf").
- * @property {string} [cid] - Content-ID for embedding images in HTML (e.g., for inline images).
- */
-export interface MailAttachment {
-    filename: string;
-    content?: unknown;
-    path?: string;
-    contentType?: string;
-    cid?: string;
+            subject,
+            html,
+            replyTo: config.SUPPORT_EMAIL,
+        }))
+        const { data, error } = await resend().batch.send(
+            batch,
+            idempotencyKey ? { idempotencyKey: `${idempotencyKey}/${start}` } : undefined,
+        )
+        if (error || !data) throw new Error(`[mail] Resend refused a batch of "${subject}": ${error?.message ?? "no response"}`)
+        sent += batch.length
+    }
+    CLogger.info("[mail] bulk sent", { subject, sent })
+    return sent
 }
 
-/**
- * Defines the structure for a recipient of an email.
- * @property {string} email - The email address of the recipient.
- * @property {string} name - The name of the recipient.
- */
-export interface Recipient {
-    email: string;
-    name: string;
-}
-
-/**
- * Properties for sending a single email.
- * @property {string} [from] - The sender's email address (defaults to config.FROM_EMAIL if not provided).
- * @property {string} to - The recipient's email address.
- * @property {string} subject - The subject line of the email.
- * @property {string} html - The HTML content of the email.
- * @property {MailAttachment[]} [attachment] - Optional array of attachments.
- */
-export interface SendMailProps {
-    from?: string;
-    to: string;
-    subject: string;
-    html: string;
-    attachment?: MailAttachment[];
-}
-
-/**
- * Properties for sending bulk emails.
- * @property {string} [from] - The sender's email address (defaults to config.FROM_EMAIL if not provided).
- * @property {string} subject - The subject line of the email.
- * @property {string} html - The HTML content of the email.
- * @property {MailAttachment[]} [attachment] - Optional array of attachments.
- * @property {Recipient[]} recipients - Array of recipient objects.
- */
-export interface SendBulkMailProps {
-    from?: string;
-    subject: string;
-    html: string;
-    attachment?: MailAttachment[];
-    recipients: Recipient[];
-}
+export default sendMail

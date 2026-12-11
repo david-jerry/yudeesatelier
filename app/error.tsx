@@ -2,6 +2,7 @@
 
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
+import { useReportError } from "@/hooks/useReportError"
 
 export default function ErrorPage({
 	error,
@@ -10,6 +11,7 @@ export default function ErrorPage({
 	error: Error & { digest?: string }
 	reset: () => void
 }) {
+	useReportError(error, "page")
 	return (
 		<main className="page-x flex min-h-svh flex-col items-start justify-center gap-8 py-24">
 			<p className="label">Something went wrong</p>

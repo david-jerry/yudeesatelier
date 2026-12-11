@@ -18,6 +18,7 @@ import db from "@/db"
 import { order, orderDelivery, orderItem } from "@/db/models/order"
 import { productSizeVariant } from "@/db/models/product"
 import { config } from "@/config"
+import { inngest } from "@/inngest/client"
 import { CLogger } from "@/lib/logger"
 import { toKobo, toNairaString, type Kobo } from "@/lib/money"
 import { initializeTransaction, verifyTransaction } from "@/lib/paystack"
@@ -344,8 +345,9 @@ export async function finalizePayment(reference: string): Promise<ConfirmResultD
                     })
                     throw new CheckoutError("PAYMENT_MISMATCH", "Your payment needs a quick manual check. We'll email you shortly.")
                 }
-                await markPaid(current, tx.paid_at ? new Date(tx.paid_at) : new Date())
+                const becamePaid = await markPaid(current, tx.paid_at ? new Date(tx.paid_at) : new Date())
                 await invalidateOrderCaches(current.userId)
+                if (becamePaid) await announcePaid(current.orderId)
                 const settled = await loadOrderByReference(reference)
                 return toConfirmDTO(settled ?? current)
             }
@@ -364,25 +366,38 @@ export async function finalizePayment(reference: string): Promise<ConfirmResultD
     )
 }
 
-async function markPaid(current: LoadedOrder, paidAt: Date) {
+/**
+ * Queue the receipt and the studio alert. The event id makes Inngest drop a repeat, and a
+ * failure here never undoes the payment: it is logged (and alerted) for a manual resend.
+ */
+async function announcePaid(orderId: string) {
+    try {
+        await inngest.send({ id: `order-paid-${orderId}`, name: "order/paid", data: { orderId } })
+    } catch (error) {
+        CLogger.error("[checkout] paid, but the order emails could not be queued", { orderId, error })
+    }
+}
+
+/** Returns true only for the call that moved the order to paid. */
+async function markPaid(current: LoadedOrder, paidAt: Date): Promise<boolean> {
     if (current.status === "pending") {
         const updated = await db
             .update(order)
             .set({ status: "paid", isPaid: true, paidAt, updatedAt: new Date() })
             .where(and(eq(order.orderId, current.orderId), eq(order.status, "pending")))
             .returning({ orderId: order.orderId })
-        if (updated.length > 0) return
+        if (updated.length > 0) return true
     }
 
     // Paid after we had already released the reservation (expired / failed). Take the
     // stock again if we still can; either way the shopper's money is recorded.
-    await db.transaction(async (tx) => {
+    return db.transaction(async (tx) => {
         const revived = await tx
             .update(order)
             .set({ status: "paid", isPaid: true, paidAt, updatedAt: new Date() })
             .where(and(eq(order.orderId, current.orderId), inArray(order.status, ["cancelled", "failed"])))
             .returning({ orderId: order.orderId })
-        if (revived.length === 0) return
+        if (revived.length === 0) return false
         const retaken = await tx.execute<{ id: string }>(sql`
             WITH qty AS (
                 SELECT product_id, sum(quantity)::int AS q FROM order_item
@@ -396,6 +411,7 @@ async function markPaid(current: LoadedOrder, paidAt: Date) {
             orderId: current.orderId,
             products: retaken.rows.length,
         })
+        return true
     })
 }
 

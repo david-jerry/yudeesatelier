@@ -64,8 +64,6 @@ export const auth = betterAuth({
                 username: user.name,
                 verifyLink: `${config.BASE_URL}/auth/verify-email?token=${token}`
             })
-            // ! Important: add queue email sending here for nodemailer
-            console.info(`[Auth] Sending verification email to ${user.email}`);
             await inngest.send({
                 name: "marketing/email",
                 data: {
@@ -100,8 +98,6 @@ export const auth = betterAuth({
                 username: user.name,
                 token
             })
-            // ! Important: add queue email sending here for nodemailer
-            console.info(`[Auth] Sending reset password email to ${user.email}`);
             await inngest.send({
                 name: "marketing/email",
                 data: {

@@ -24,6 +24,8 @@ type EmailLayoutProps = {
 	actionHref: string
 	/** Small print under the rule. */
 	footnote: ReactNode
+	/** Block content (an order summary, an address) between the message and the action. */
+	details?: ReactNode
 }
 
 /** Shared monochrome shell for transactional emails: greeting, one action, fallback link, small print. */
@@ -35,6 +37,7 @@ export const EmailLayout = ({
 	actionLabel,
 	actionHref,
 	footnote,
+	details,
 }: EmailLayoutProps) => (
 	<Html>
 		<Head />
@@ -46,9 +49,10 @@ export const EmailLayout = ({
 						{heading}
 					</Heading>
 					<Text className="text-[#0B0B0B] text-[14px] leading-6">
-						Hello {username},
+						Hello{username ? ` ${username}` : ""},
 					</Text>
 					<Text className="text-[#0B0B0B] text-[14px] leading-6">{children}</Text>
+					{details}
 					<Section className="text-center mt-8 mb-8">
 						<Button
 							className="bg-[#0B0B0B] text-[#F5F3EF] text-[12px] font-semibold uppercase tracking-[0.08em] no-underline text-center px-5 py-3"

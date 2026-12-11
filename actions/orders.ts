@@ -1,6 +1,6 @@
 "use server"
 
-import { and, desc, eq, ilike, inArray, lt, or } from "drizzle-orm"
+import { and, desc, eq, ilike, inArray, lt, ne, or } from "drizzle-orm"
 import { revalidatePath } from "next/cache"
 import { z } from "zod"
 import db from "@/db"
@@ -8,6 +8,8 @@ import { order, type FullOrder, type OrderDetail } from "@/db/models/order"
 import { user } from "@/db/models/user"
 import { invalidateOrderCaches, releasePendingOrders } from "@/db/services/checkout"
 import { cacheManager } from "@/lib/redis"
+import { inngest } from "@/inngest/client"
+import { CLogger } from "@/lib/logger"
 import { requireStaff, requireUser, toErrorResponse } from "@/lib/session"
 import { orderNumberSchema } from "@/lib/validation/dashboard"
 import type { APIResponse, PaginatedAPIResponse } from "@/types/api"
@@ -96,6 +98,15 @@ export async function getOrders(params: z.input<typeof listSchema>): Promise<Pag
     }
 }
 
+/** Tell the customer about shipped / delivered. Never fails the status change itself. */
+async function announceStatus(orderId: string, status: string) {
+    try {
+        await inngest.send({ id: `order-status-${orderId}-${status}`, name: "order/status-changed", data: { orderId, status } })
+    } catch (error) {
+        CLogger.error("[orders] status saved, but the customer email could not be queued", { orderId, status, error })
+    }
+}
+
 /** Fulfilment states staff can move a paid order between. */
 const FULFILMENT = ["processing", "shipped", "delivered"] as const
 const statusUpdateSchema = z.object({
@@ -123,13 +134,15 @@ export async function updateOrderStatus(orderId: string, status: string): Promis
             const updated = await db
                 .update(order)
                 .set({ status: input.status, updatedAt: new Date() })
-                .where(and(eq(order.orderId, input.orderId), eq(order.isPaid, true)))
+                // Same-status clicks change nothing, so they never send a second email.
+                .where(and(eq(order.orderId, input.orderId), eq(order.isPaid, true), ne(order.status, input.status)))
                 .returning({ userId: order.userId })
             changed = updated.length > 0
             if (!changed) {
-                return { success: false, message: "That order isn't paid yet, so it can't be fulfilled.", error_code: "INVALID_TRANSITION", timestamp: new Date() }
+                return { success: false, message: "That order isn't paid yet or is already marked " + input.status + ".", error_code: "INVALID_TRANSITION", timestamp: new Date() }
             }
             await invalidateOrderCaches(updated[0].userId)
+            await announceStatus(input.orderId, input.status)
         }
 
         if (input.status === "cancelled") await invalidateOrderCaches()
