@@ -14,6 +14,8 @@ import {
 import type {
 	ControllerRenderProps,
 	ControllerFieldState,
+	FieldPath,
+	FieldValues,
 } from "react-hook-form"
 
 /**
@@ -43,7 +45,7 @@ interface PhoneInputFieldProps extends Omit<
 	label?: string
 	description?: string
 	required?: boolean
-	field: ControllerRenderProps<any, any>
+	field: ControllerRenderProps<FieldValues, FieldPath<FieldValues>>
 	fieldState: ControllerFieldState
 }
 
@@ -151,7 +153,7 @@ export function PhoneInputStandalone({
 						"[&_input]:border-destructive [&_input]:focus-visible:ring-destructive",
 				)}
 			/>
-			{error && <FieldError errors={[{ message: error } as any]} />}
+			{error && <FieldError errors={[{ message: error }]} />}
 		</div>
 	)
 }

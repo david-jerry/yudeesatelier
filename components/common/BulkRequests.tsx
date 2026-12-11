@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { toast } from "sonner"
@@ -32,20 +32,15 @@ export function BulkRequestTrigger({
 	const [loading, setLoading] = useState(false)
 	const [quantities, setQuantities] = useState<Record<string, string>>({})
 
-	useEffect(() => {
-		const initial: Record<string, string> = {}
-		variants.forEach((v) => {
-			initial[v.id] = quantities[v.id] || String(minBulkQuantity)
-		})
-		setQuantities(initial)
-	}, [variants, open])
+	// Untouched sizes start at the bulk minimum; derived on read instead of copied in an effect.
+	const quantityFor = (id: string) => quantities[id] ?? String(minBulkQuantity)
 
 	const handleQuantityChange = (id: string, val: string) => {
 		setQuantities((prev) => ({ ...prev, [id]: val }))
 	}
 
 	const isValidBulkOrder = variants.every(
-		(v) => parseInt(quantities[v.id] || "0") >= minBulkQuantity,
+		(v) => parseInt(quantityFor(v.id) || "0") >= minBulkQuantity,
 	)
 
 	async function onSubmit() {
@@ -59,7 +54,7 @@ export function BulkRequestTrigger({
 		setLoading(true)
 		const payload = variants.map((v) => ({
 			productSizeId: v.id,
-			quantity: quantities[v.id],
+			quantity: quantityFor(v.id),
 		}))
 
 		const res = await createBulkRequest({ items: payload })
@@ -154,7 +149,7 @@ export function BulkRequestTrigger({
 											className={cn(
 												"h-1 w-1 rounded-full",
 												parseInt(
-													quantities[variant.id] ||
+													quantityFor(variant.id) ||
 														"0",
 												) >= minBulkQuantity
 													? "bg-green-500"
@@ -170,7 +165,7 @@ export function BulkRequestTrigger({
 									<Input
 										type="number"
 										min={minBulkQuantity}
-										value={quantities[variant.id] || ""}
+										value={quantityFor(variant.id) || ""}
 										onChange={(e) =>
 											handleQuantityChange(
 												variant.id,
