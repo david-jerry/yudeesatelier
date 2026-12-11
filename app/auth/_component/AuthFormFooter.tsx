@@ -13,14 +13,14 @@ export default function AuthFormFooter({ className }: AuthFormFooterProps) {
 				By continuing, you acknowledge our commitment to your privacy
 				and agree to our{" "}
 				<Link
-					href="/terms-and-condition"
+					href="/terms"
 					className="text-muted-foreground hover:text-primary underline-offset-4 hover:underline transition-colors"
 				>
 					Terms of Service
 				</Link>{" "}
 				and{" "}
 				<Link
-					href="/privacy-policy"
+					href="/privacy"
 					className="text-muted-foreground hover:text-primary underline-offset-4 hover:underline transition-colors"
 				>
 					Privacy Policy

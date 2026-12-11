@@ -11,12 +11,14 @@ import arcjet, {
 } from "@arcjet/next"
 import { findIp } from "@arcjet/ip"
 import { config } from "@/config";
+import { CLogger } from "@/lib/logger";
 
 if (!config.ARCJET_API_KEY) throw new Error("ARCJET_API_KEY is missing")
 
+// Only people sign in: no bot (search engine, monitor, script) has business on /api/auth.
 const botSettings = {
     mode: "LIVE",
-    allow: ["STRIPE_WEBHOOK"],
+    allow: [],
 } satisfies BotOptions
 const restrictiveRateLimitSettings = {
     mode: "LIVE",
@@ -28,9 +30,11 @@ const laxRateLimitSettings = {
     max: 60,
     interval: "1m",
 } satisfies SlidingWindowRateLimitOptions<[]>
+// Refuse throwaway, malformed and undeliverable addresses. (An `allow` list would refuse
+// every type not listed, including ordinary Gmail/Yahoo addresses, which Arcjet calls FREE.)
 const emailSettings = {
     mode: "LIVE",
-    allow: ["DISPOSABLE"],
+    deny: ["DISPOSABLE", "INVALID", "NO_MX_RECORDS"],
 } satisfies EmailOptions
 
 // Separate instances for different protection levels
@@ -74,9 +78,21 @@ export async function POST(request: Request) {
     const clonedRequest = request.clone()
     const decision = await checkArcjet(request)
 
+    // Arcjet unreachable or misconfigured: let the request through (better-auth still
+    // validates it) but make sure we hear about it.
+    if (decision.isErrored()) {
+        CLogger.error("[arcjet] protection check failed; request allowed", {
+            path: new URL(request.url).pathname,
+            reason: decision.reason.message,
+        })
+    }
+
     if (decision.isDenied()) {
         if (decision.reason.isRateLimit()) {
-            return new Response(null, { status: 429 })
+            return Response.json(
+                { message: "Too many attempts. Please wait a few minutes and try again.", code: "RATE_LIMITED" },
+                { status: 429, headers: { "Retry-After": "600" } },
+            )
         } else if (decision.reason.isEmail()) {
             let message: string
 
@@ -90,9 +106,11 @@ export async function POST(request: Request) {
                 message = "Invalid email."
             }
 
-            return Response.json({ message }, { status: 400 })
+            return Response.json({ message, code: "INVALID_EMAIL" }, { status: 400 })
+        } else if (decision.reason.isBot()) {
+            return Response.json({ message: "Automated requests are not allowed.", code: "BOT_DETECTED" }, { status: 403 })
         } else {
-            return new Response(null, { status: 403 })
+            return Response.json({ message: "This request was blocked for security reasons.", code: "FORBIDDEN" }, { status: 403 })
         }
     }
 
