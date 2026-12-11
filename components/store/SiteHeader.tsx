@@ -20,10 +20,13 @@ export const NAV_LINKS = [
 
 const SOLID_AFTER_PX = 80
 
-/** Transparent over the home hero, solid paper after scrolling (DESIGN.md §5). */
+/** Pages that open on a full-height ink hero; the header sits transparent over it. */
+const OVERLAY_PATHS = new Set(["/", "/about"])
+
+/** Transparent over a dark hero, solid paper after scrolling (DESIGN.md §5). */
 export const SiteHeader = () => {
 	const pathname = usePathname()
-	const overlay = pathname === "/"
+	const overlay = OVERLAY_PATHS.has(pathname)
 	const [scrolled, setScrolled] = useState(false)
 	const hydrated = useHydrated()
 	const count = useCartStore(selectBagCount)

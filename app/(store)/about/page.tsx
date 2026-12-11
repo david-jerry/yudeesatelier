@@ -44,13 +44,12 @@ export default function AboutPage() {
 				</div>
 				<FadeIn className="col-span-4 space-y-6 sm:col-span-8 lg:col-span-6 lg:col-start-6">
 					<p className="font-heading text-2xl leading-snug md:text-3xl">
-						Yudee&apos;s Atelier is a small studio that makes clothing to order. The dress form in
-						our mark is where every piece begins.
+						The dress form in our mark stands in the studio. Every pattern is checked on it before
+						any cloth is cut.
 					</p>
 					<p className="text-[15px] leading-relaxed text-muted-foreground">
-						We draft each pattern from your measurements, cut it by hand and fit it before it
-						leaves the studio. It takes longer than buying off the rack, and that is the point:
-						you get something made for you, not for an average.
+						It takes longer than buying off the rack, and that is the point: you get something made
+						for your body, not for an average one.
 					</p>
 				</FadeIn>
 			</section>

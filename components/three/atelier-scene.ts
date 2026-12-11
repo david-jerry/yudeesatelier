@@ -101,9 +101,27 @@ export type AtelierScene = {
 	dispose: () => void
 }
 
-type Options = { reducedMotion: boolean }
+/**
+ * "hero" fills the screen and lets the stand run off the bottom (home).
+ * "full" pulls back so the whole form, finial to base, stays in frame at a fixed
+ * 30° field of view, so HTML overlays can be placed against it by height (about).
+ */
+export type AtelierFraming = "hero" | "full"
 
-export const createAtelierScene = (canvas: HTMLCanvasElement, { reducedMotion }: Options): AtelierScene => {
+type Framing = { distance: number; closeUp: number; lookY: number; fixedFov: boolean }
+
+const FRAMINGS: Record<AtelierFraming, Framing> = {
+	hero: { distance: 7.2, closeUp: 4.6, lookY: 0.1, fixedFov: false },
+	full: { distance: 9.2, closeUp: 7.4, lookY: 0, fixedFov: true },
+}
+
+type Options = { reducedMotion: boolean; framing?: AtelierFraming }
+
+export const createAtelierScene = (
+	canvas: HTMLCanvasElement,
+	{ reducedMotion, framing = "hero" }: Options,
+): AtelierScene => {
+	const view = FRAMINGS[framing]
 	const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" })
 	renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75))
 	renderer.outputColorSpace = THREE.SRGBColorSpace
@@ -112,7 +130,7 @@ export const createAtelierScene = (canvas: HTMLCanvasElement, { reducedMotion }:
 
 	const scene = new THREE.Scene()
 	const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 50)
-	camera.position.set(0, 0.25, 7.2)
+	camera.position.set(0, 0.25, view.distance)
 
 	// Lighting: soft key, cool rim from behind, low fill. Monochrome only.
 	scene.add(new THREE.HemisphereLight(0xf5f3ef, 0x0b0b0b, 0.55))
@@ -201,9 +219,9 @@ export const createAtelierScene = (canvas: HTMLCanvasElement, { reducedMotion }:
 		ribbonGeometry.setDrawRange(0, drawCount)
 
 		form.rotation.y = idleAngle + progress * THREE.MathUtils.degToRad(220) + smoothPointer.x * 0.25
-		camera.position.z = THREE.MathUtils.lerp(7.2, 4.6, ease(progress))
+		camera.position.z = THREE.MathUtils.lerp(view.distance, view.closeUp, ease(progress))
 		camera.position.y = THREE.MathUtils.lerp(0.25, 0.75, progress) + smoothPointer.y * 0.15
-		camera.lookAt(0, THREE.MathUtils.lerp(0.1, 0.75, progress), 0)
+		camera.lookAt(0, THREE.MathUtils.lerp(view.lookY, 0.75, progress), 0)
 		renderer.render(scene, camera)
 	}
 
@@ -218,7 +236,7 @@ export const createAtelierScene = (canvas: HTMLCanvasElement, { reducedMotion }:
 		renderer.setSize(w, h, false)
 		camera.aspect = w / h
 		// Keep the whole form in frame on tall phone screens.
-		camera.fov = w / h < 0.8 ? 42 : 30
+		camera.fov = !view.fixedFov && w / h < 0.8 ? 42 : 30
 		camera.updateProjectionMatrix()
 		if (!running) render(performance.now())
 	}
