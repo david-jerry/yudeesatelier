@@ -1,0 +1,79 @@
+name: CI
+
+# Every push and pull request: typecheck, lint and a production build against a throwaway
+# Postgres + Redis. Vercel deploys main separately; a red run here means fix before merging.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: yudees_ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 10
+
+    # Placeholders only: CI never sends mail, takes payments or posts alerts.
+    # The production build refuses to start without these names, so CI proves they are all wired.
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/yudees_ci
+      REDIS_URL: redis://localhost:6379
+      DOMAIN: http://localhost:3000
+      NEXT_PUBLIC_BETTER_AUTH_BASE_URL: http://localhost:3000
+      BETTER_AUTH_URL: http://localhost:3000
+      TRUSTED_ORIGINS: http://localhost:3000
+      BETTER_AUTH_SECRET: ci-only-not-a-real-secret-0123456789abcdef
+      ENC_KEY_1: ci-only-not-a-real-key-0123456789abcdef0123456789
+      RESEND_API_KEY: re_ci_placeholder
+      PAYSTACK_SECRET_KEY: sk_test_ci_placeholder
+      PAYSTACK_PUBLIC_KEY: pk_test_ci_placeholder
+      ARCJET_API_KEY: ajkey_ci_placeholder
+      NEXT_TELEMETRY_DISABLED: "1"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.18.1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Create the schema in the throwaway database
+        run: pnpm drizzle-kit push --force
+
+      - name: Production build
+        run: pnpm build
