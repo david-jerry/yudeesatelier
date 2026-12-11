@@ -7,6 +7,29 @@ naira; the studio runs products, orders, reviews and customer requests from one 
 **Live:** [www.yudeesatelier.shop](https://www.yudeesatelier.shop) · Designed and built by
 [Bytestream Innovators](https://bytestreaminnovators.ltd)
 
+![Yudee's Atelier home page on desktop: the 3D dress form beside the headline "Cut to order, finished by hand"](docs/screenshots/home-desktop.jpg)
+
+---
+
+## Screenshots
+
+Captured from the live site. Click any image for full size; tablet captures are in
+[`docs/screenshots`](docs/screenshots).
+
+### Desktop
+
+| Shop | Product |
+|---|---|
+| [![Shop page with filters and product grid](docs/screenshots/shop-desktop.jpg)](docs/screenshots/shop-desktop.jpg) | [![Product page with gallery and size selector](docs/screenshots/product-desktop.jpg)](docs/screenshots/product-desktop.jpg) |
+| **About** | **Home** |
+| [![About page with the 3D dress form and measurement callouts](docs/screenshots/about-desktop.jpg)](docs/screenshots/about-desktop.jpg) | [![Home page hero](docs/screenshots/home-desktop.jpg)](docs/screenshots/home-desktop.jpg) |
+
+### Mobile
+
+| Home | Shop | Product | About |
+|---|---|---|---|
+| [![Home on a phone](docs/screenshots/home-phone.jpg)](docs/screenshots/home-phone.jpg) | [![Shop on a phone](docs/screenshots/shop-phone.jpg)](docs/screenshots/shop-phone.jpg) | [![Product on a phone](docs/screenshots/product-phone.jpg)](docs/screenshots/product-phone.jpg) | [![About on a phone](docs/screenshots/about-phone.jpg)](docs/screenshots/about-phone.jpg) |
+
 ---
 
 ## What it does
